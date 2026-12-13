@@ -418,6 +418,25 @@ const struct ToneBand {
 lv_obj_t* s_dEq[kToneBands] = {};
 lv_obj_t* s_dEqLabel[kToneBands] = {};
 
+/* The sidechain, in a channel's window: what the channel is to it (nothing,
+ * the key that is listened to, or a channel that is ducked), and under it the
+ * one detector every channel shares -- where it starts, how deep, how fast it
+ * lets go. The attack stays the engine's 2 ms: a duck that is late is heard. */
+constexpr int kScRoles = 3;
+lv_obj_t* s_dScRole[kScRoles] = {};
+lv_obj_t* s_dScThr = nullptr;
+lv_obj_t* s_dScThrLabel = nullptr;
+lv_obj_t* s_dScDepth = nullptr;
+lv_obj_t* s_dScDepthLabel = nullptr;
+lv_obj_t* s_dScRel = nullptr;
+lv_obj_t* s_dScRelLabel = nullptr;
+
+int sc_role(uint8_t ch)
+{
+    auto& m = getMixerEngine();
+    return m.isSidechainKey(ch) ? 1 : m.isSidechainDuck(ch) ? 2 : 0;
+}
+
 void detail_labels()
 {
     if (s_detailRow < 0 || !s_detail) return;
@@ -461,6 +480,32 @@ void detail_labels()
         else std::snprintf(buf, sizeof(buf), "%s  %d", out, (int)lroundf(m.getRouteVolume(r.id, o) * 100.0f));
         set_text(s_dSendLabels[o], buf);
     }
+    const int role = sc_role(r.id);
+    for (int i = 0; i < kScRoles; ++i) paint(s_dScRole[i], s_dScRole[i] && i == role, kAccent);
+    const AudioMixerEngine::SidechainParams sc = m.getSidechain();
+    if (s_dScThrLabel) {
+        std::snprintf(buf, sizeof(buf), "Duck above  %d dB", (int)lroundf(sc.thresholdDb));
+        set_text(s_dScThrLabel, buf);
+    }
+    if (s_dScDepthLabel) {
+        std::snprintf(buf, sizeof(buf), "Depth  %d dB", (int)lroundf(sc.depthDb));
+        set_text(s_dScDepthLabel, buf);
+    }
+    if (s_dScRelLabel) {
+        std::snprintf(buf, sizeof(buf), "Release  %d ms", (int)lroundf(sc.releaseMs));
+        set_text(s_dScRelLabel, buf);
+    }
+}
+
+void sc_param_cb(lv_event_t*)
+{
+    auto& m = getMixerEngine();
+    AudioMixerEngine::SidechainParams sc = m.getSidechain();
+    if (s_dScThr)   sc.thresholdDb = (float)lv_slider_get_value(s_dScThr);
+    if (s_dScDepth) sc.depthDb     = (float)lv_slider_get_value(s_dScDepth);
+    if (s_dScRel)   sc.releaseMs   = (float)lv_slider_get_value(s_dScRel);
+    m.setSidechain(sc);
+    detail_labels();
 }
 
 void gain_cb(lv_event_t*)
@@ -541,6 +586,8 @@ void close_detail()
     for (auto& s : s_dSends) s = nullptr;
     for (auto& s : s_dSendLabels) s = nullptr;
     for (auto& s : s_dMon) s = nullptr;
+    for (auto& s : s_dScRole) s = nullptr;
+    s_dScThr = s_dScThrLabel = s_dScDepth = s_dScDepthLabel = s_dScRel = s_dScRelLabel = nullptr;
     s_detailRow = -1;
     s_gainInput = -1;
     for (auto& b : s_dSrc) b = nullptr;
@@ -715,6 +762,38 @@ void open_detail(int idx)
         detail_line("", &s_dSendLabels[o]);
         const int32_t v = m.isRouteEnabled(r.id, o) ? (int32_t)lroundf(m.getRouteVolume(r.id, o) * 100.0f) : 0;
         s_dSends[o] = detail_slider(0, 100, v, color, dsend_cb, (void*)(intptr_t)o);
+    }
+    {
+        /* Sidechain: a kick as the key ducks the bass and the pads under it. */
+        detail_line("Sidechain", nullptr);
+        lv_obj_t* seg = make_box(s_detail);
+        lv_obj_set_size(seg, LV_PCT(94), 28);
+        lv_obj_set_flex_flow(seg, LV_FLEX_FLOW_ROW);
+        lv_obj_set_style_pad_column(seg, 4, 0);
+        static const char* const kRoleNames[kScRoles] = {"off", "key", "duck"};
+        for (int i = 0; i < kScRoles; ++i) {
+            lv_obj_t* b = make_button(seg, 10, 28, kRoleNames[i], [](lv_event_t* e) {
+                const int k = (int)(intptr_t)lv_event_get_user_data(e);
+                if (s_detailRow < 0) return;
+                auto& eng = getMixerEngine();
+                const uint8_t ch = s_rows[s_detailRow].id;
+                eng.setSidechainKey(ch, k == 1);
+                eng.setSidechainDuck(ch, k == 2);
+                detail_labels();
+            }, (void*)(intptr_t)i);
+            lv_obj_set_flex_grow(b, 1);
+#ifdef MIXER_USE_ENCODER
+            if (s_detailGroup) lv_group_add_obj(s_detailGroup, b);
+#endif
+            s_dScRole[i] = b;
+        }
+        const AudioMixerEngine::SidechainParams sc = m.getSidechain();
+        detail_line("", &s_dScThrLabel);
+        s_dScThr = detail_slider(-60, 0, (int32_t)lroundf(sc.thresholdDb), color, sc_param_cb, nullptr);
+        detail_line("", &s_dScDepthLabel);
+        s_dScDepth = detail_slider(0, 48, (int32_t)lroundf(sc.depthDb), color, sc_param_cb, nullptr);
+        detail_line("", &s_dScRelLabel);
+        s_dScRel = detail_slider(10, 1000, (int32_t)lroundf(sc.releaseMs), color, sc_param_cb, nullptr);
     }
     lv_obj_t* done = make_button(s_detail, 120, 28, LV_SYMBOL_OK " Done", [](lv_event_t*) { close_detail(); }, nullptr);
     lv_obj_set_style_bg_color(done, kAccent, 0);
@@ -1087,6 +1166,8 @@ void paint_fader_row(int vi)
         std::snprintf(buf, sizeof(buf), "gain %+.0f dB", (double)gains()->gainDb(gain_input_of(r.id)));
         set_text(r.sub, buf);
     }
+    else if ((s_page == kSources || s_page == kIn) && m.isSidechainKey(r.id)) set_text(r.sub, "sc key");
+    else if ((s_page == kSources || s_page == kIn) && m.isSidechainDuck(r.id)) set_text(r.sub, "sc duck");
     else if (s_page == kSources || s_page == kIn) {
         pan_text(buf, sizeof(buf), m.getChannelPan(r.id));
         set_text(r.sub, buf);
