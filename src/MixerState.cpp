@@ -88,6 +88,9 @@ std::string AudioMixerEngine::stateJson() const {
         c["muted"]  = slot.muted .load(std::memory_order_relaxed);
         c["soloed"] = slot.soloed.load(std::memory_order_relaxed);
         c["pan"]    = slot.pan   .load(std::memory_order_relaxed);
+        /* Only when set: a desk without a sidechain keeps the size it was. */
+        if (slot.scKey.load(std::memory_order_relaxed))  c["scKey"]  = true;
+        if (slot.scDuck.load(std::memory_order_relaxed)) c["scDuck"] = true;
         JsonArray routes = c["routes"].to<JsonArray>();
         for (uint8_t o = 0; o < numOutputs_; ++o) {
             JsonObject r = routes.add<JsonObject>();
@@ -95,6 +98,20 @@ std::string AudioMixerEngine::stateJson() const {
             r["enabled"] = slot.routeEnabled[o].load(std::memory_order_relaxed);
             r["volume"]  = slot.routeVol[o].load(std::memory_order_relaxed);
         }
+    }
+
+    bool scUsed = false;
+    for (const auto& slot : channels_) {
+        scUsed = scUsed || (slot.active.load(std::memory_order_acquire) &&
+                            (slot.scKey.load(std::memory_order_relaxed) || slot.scDuck.load(std::memory_order_relaxed)));
+    }
+    if (scUsed) {
+        const SidechainParams p = getSidechain();
+        JsonObject sc = doc["sidechain"].to<JsonObject>();
+        sc["thresholdDb"] = p.thresholdDb;
+        sc["depthDb"]     = p.depthDb;
+        sc["attackMs"]    = p.attackMs;
+        sc["releaseMs"]   = p.releaseMs;
     }
 
     JsonArray outArr = doc["outputs"].to<JsonArray>();
@@ -194,6 +211,8 @@ bool AudioMixerEngine::applyStateJson(const std::string& json) {
         slot.muted .store(c["muted"]  | false, std::memory_order_relaxed);
         slot.soloed.store(c["soloed"] | false, std::memory_order_relaxed);
         slot.pan   .store(c["pan"]    | 0.0f, std::memory_order_relaxed);
+        slot.scKey .store(c["scKey"]  | false, std::memory_order_relaxed);
+        slot.scDuck.store(c["scDuck"] | false, std::memory_order_relaxed);
         JsonArray routes = c["routes"];
         for (JsonObject r : routes) {
             int o = r["out"] | -1;
@@ -259,6 +278,18 @@ bool AudioMixerEngine::applyStateJson(const std::string& json) {
                 printf("[Mixer] desk: input %s loads routed to output %u\n", in.name, (unsigned)o);
             }
         }
+    }
+
+    /* A desk from before the sidechain has none: the defaults stand. */
+    if (doc["sidechain"].is<JsonObject>()) {
+        JsonObject sc = doc["sidechain"];
+        const SidechainParams d;
+        SidechainParams p;
+        p.thresholdDb = sc["thresholdDb"] | d.thresholdDb;
+        p.depthDb     = sc["depthDb"]     | d.depthDb;
+        p.attackMs    = sc["attackMs"]    | d.attackMs;
+        p.releaseMs   = sc["releaseMs"]   | d.releaseMs;
+        setSidechain(p);
     }
 
     int idx = 0;

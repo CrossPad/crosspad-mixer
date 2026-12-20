@@ -32,6 +32,7 @@ AudioMixerEngine::AudioMixerEngine() {
             slot.routeEnabled[o].store(false, std::memory_order_relaxed);
         }
     }
+    updateSidechainCoefs();
 }
 
 AudioMixerEngine::~AudioMixerEngine() = default;
@@ -88,6 +89,7 @@ CP_COLD void AudioMixerEngine::setup(uint32_t frameCount, uint32_t sampleRate, u
         fx->onPrepare(frameCount, sampleRate);
     }
 
+    updateSidechainCoefs();
     limRelease_ = sampleRate ? 1.0f - std::exp(-(float)frameCount / ((float)sampleRate * kLimReleaseS))
                              : 1.0f;
     limHoldBlocks_ = frameCount ? (uint16_t)std::ceil(kLimHoldS * (float)sampleRate / (float)frameCount) : 0;
@@ -100,6 +102,8 @@ void AudioMixerEngine::resetChannelSlot(ChannelSlot& s) {
     s.muted .store(false, std::memory_order_relaxed);
     s.soloed.store(false, std::memory_order_relaxed);
     s.pan   .store(0.0f, std::memory_order_relaxed);
+    s.scKey .store(false, std::memory_order_relaxed);
+    s.scDuck.store(false, std::memory_order_relaxed);
     s.peakL .store(0.0f, std::memory_order_relaxed);
     s.peakR .store(0.0f, std::memory_order_relaxed);
 }
@@ -360,6 +364,117 @@ float AudioMixerEngine::getFxReturn(OutputId out) const {
 void AudioMixerEngine::getFxLevel(float& left, float& right) const {
     left = fxPeakL_.load(std::memory_order_relaxed);
     right = fxPeakR_.load(std::memory_order_relaxed);
+}
+
+// ── Sidechain ──────────────────────────────────────────────────────────────
+
+void AudioMixerEngine::setSidechainKey(ChannelId ch, bool on) {
+    if (ch >= kMixerMaxChannels) return;
+    channels_[ch].scKey.store(on, std::memory_order_relaxed);
+}
+bool AudioMixerEngine::isSidechainKey(ChannelId ch) const {
+    return ch < kMixerMaxChannels && channels_[ch].scKey.load(std::memory_order_relaxed);
+}
+void AudioMixerEngine::setSidechainDuck(ChannelId ch, bool on) {
+    if (ch >= kMixerMaxChannels) return;
+    channels_[ch].scDuck.store(on, std::memory_order_relaxed);
+}
+bool AudioMixerEngine::isSidechainDuck(ChannelId ch) const {
+    return ch < kMixerMaxChannels && channels_[ch].scDuck.load(std::memory_order_relaxed);
+}
+
+static float clampf(float v, float lo, float hi) { return v < lo ? lo : (v > hi ? hi : v); }
+
+void AudioMixerEngine::setSidechain(const SidechainParams& p) {
+    /* The ranges a fader or a saved desk can ask for; NaN lands on the low end. */
+    scThreshDb_ .store(clampf(p.thresholdDb == p.thresholdDb ? p.thresholdDb : -60.0f, -60.0f, 0.0f), std::memory_order_relaxed);
+    scDepthDb_  .store(clampf(p.depthDb == p.depthDb ? p.depthDb : 0.0f, 0.0f, 48.0f), std::memory_order_relaxed);
+    scAttackMs_ .store(clampf(p.attackMs == p.attackMs ? p.attackMs : 0.1f, 0.1f, 100.0f), std::memory_order_relaxed);
+    scReleaseMs_.store(clampf(p.releaseMs == p.releaseMs ? p.releaseMs : 10.0f, 10.0f, 2000.0f), std::memory_order_relaxed);
+    updateSidechainCoefs();
+}
+
+AudioMixerEngine::SidechainParams AudioMixerEngine::getSidechain() const {
+    SidechainParams p;
+    p.thresholdDb = scThreshDb_.load(std::memory_order_relaxed);
+    p.depthDb     = scDepthDb_.load(std::memory_order_relaxed);
+    p.attackMs    = scAttackMs_.load(std::memory_order_relaxed);
+    p.releaseMs   = scReleaseMs_.load(std::memory_order_relaxed);
+    return p;
+}
+
+void AudioMixerEngine::updateSidechainCoefs() {
+    const float rate = sampleRate_ ? (float)sampleRate_ : 44100.0f;
+    const float step = (float)kScSub / rate;   // seconds a detector step covers
+    scThresh_.store(std::pow(10.0f, scThreshDb_.load(std::memory_order_relaxed) / 20.0f), std::memory_order_relaxed);
+    scFloor_ .store(std::pow(10.0f, -scDepthDb_.load(std::memory_order_relaxed) / 20.0f), std::memory_order_relaxed);
+    scAtk_.store(1.0f - std::exp(-step / (scAttackMs_.load(std::memory_order_relaxed) * 1e-3f)), std::memory_order_relaxed);
+    scRel_.store(1.0f - std::exp(-step / (scReleaseMs_.load(std::memory_order_relaxed) * 1e-3f)), std::memory_order_relaxed);
+}
+
+bool AudioMixerEngine::isSidechainActive() const {
+    bool key = false, duck = false;
+    for (const auto& s : channels_) {
+        if (!s.active.load(std::memory_order_acquire)) continue;
+        const bool k = s.scKey.load(std::memory_order_relaxed);
+        key  = key || k;
+        duck = duck || (s.scDuck.load(std::memory_order_relaxed) && !k);
+    }
+    return key && duck;
+}
+
+float AudioMixerEngine::takeSidechainGain() {
+    return scMin_.exchange(1.0f, std::memory_order_relaxed);
+}
+
+bool AudioMixerEngine::sidechainGains(uint32_t frames) {
+    /* The detector takes the loudest key sample of each kScSub frames, so a
+     * kick's first cycle is caught whatever its phase. Above the threshold
+     * the wanted gain is threshold / level -- the duck follows the key dB for
+     * dB -- down to the depth's floor. The gain itself moves toward it at the
+     * attack when it goes down and at the release when it comes back, so the
+     * release is the time the duck takes to recover whatever the key's level
+     * (smoothing the level instead made a loud kick duck for far longer than
+     * a quiet one), and a zero crossing of the kick does not open it. */
+    const uint32_t nSub = (frames + kScSub - 1) / kScSub;
+    if (nSub + 1 > kScMaxPoints) return false;   // a block longer than any the engine runs
+    const float thr = scThresh_.load(std::memory_order_relaxed);
+    const float floorG = scFloor_.load(std::memory_order_relaxed);
+    const float atk = scAtk_.load(std::memory_order_relaxed);
+    const float rel = scRel_.load(std::memory_order_relaxed);
+    float g = scGain_;
+    float deepest = 1.0f;
+    scPoints_[0] = scLast_;
+    for (uint32_t j = 0; j < nSub; ++j) {
+        const uint32_t f0 = j * kScSub;
+        const uint32_t f1 = f0 + kScSub < frames ? f0 + kScSub : frames;
+        float pk = 0.0f;
+        for (const auto& s : channels_) {
+            if (!s.active.load(std::memory_order_acquire) || !s.node) continue;
+            if (!s.scKey.load(std::memory_order_relaxed)) continue;
+            const float* x = s.scratch.data();
+            for (uint32_t i = 2 * f0; i < 2 * f1; ++i) {
+                const float a = std::fabs(x[i]);
+                if (a > pk) pk = a;
+            }
+        }
+        float want = pk > thr ? thr / pk : 1.0f;
+        if (want < floorG) want = floorG;
+        const float next = g + (want < g ? atk : rel) * (want - g);
+        /* Home: lets the block count as flat. Not at a fixed 1 - 1e-5: with a
+         * release of ~100 ms or more the step rel * (1 - g) falls under half a
+         * float ulp of 1 first (g stopped at 0.99997 at 180 ms, 0.99967 at
+         * 2000 ms) and every later block ran the duck pass. So: home once the
+         * step no longer moves it, or within 1e-4 (-0.0009 dB). */
+        g = (want == 1.0f && (next == g || 1.0f - next < 1e-4f)) ? 1.0f : next;
+        scPoints_[j + 1] = g;
+        if (g < deepest) deepest = g;
+    }
+    scGain_ = g;
+    const bool flat = scLast_ == 1.0f && deepest == 1.0f;
+    scLast_ = scPoints_[nSub];
+    if (deepest < scMin_.load(std::memory_order_relaxed)) scMin_.store(deepest, std::memory_order_relaxed);
+    return !flat;
 }
 
 bool AudioMixerEngine::isAnySoloed() const {
@@ -709,6 +824,23 @@ void AudioMixerEngine::render(float* const* outBuses, uint8_t numOut, uint32_t f
         if (channels_[ch].soloed.load(std::memory_order_relaxed)) { anySoloed = true; break; }
     }
 
+    // 2b. Sidechain: the key channels' audio, rendered above, sets this
+    //     block's duck gain before anything is sent anywhere.
+    bool scKeys = false, scDucks = false;
+    for (const auto& s : channels_) {
+        if (!s.active.load(std::memory_order_acquire)) continue;
+        const bool k = s.scKey.load(std::memory_order_relaxed);
+        scKeys  = scKeys || k;
+        scDucks = scDucks || (s.scDuck.load(std::memory_order_relaxed) && !k);
+    }
+    bool duckNow = false;
+    if (scKeys && scDucks) {
+        duckNow = sidechainGains(frames);
+    } else {
+        scGain_ = 1.0f;   // switched off: the next time starts from rest
+        scLast_ = 1.0f;
+    }
+
     // 3. Clear all output buses
     const uint32_t cClear0 = prof ? cyc_() : 0;
     for (uint8_t o = 0; o < numOut; ++o) {
@@ -745,6 +877,22 @@ void AudioMixerEngine::render(float* const* outBuses, uint8_t numOut, uint32_t f
          * NaN and zeros is kept off the buses too instead of poisoning every
          * one (renderTap() still sums it as it is). */
         if (!(sounded & (1u << ch))) continue;
+
+        /* Ducked by the key, before pan and fader: every send and the tap
+         * carry the same duck. A line between the detector's points. */
+        if (duckNow && slot.scDuck.load(std::memory_order_relaxed) && !slot.scKey.load(std::memory_order_relaxed)) {
+            float* x = slot.scratch.data();
+            for (uint32_t f0 = 0, j = 0; f0 < frames; f0 += kScSub, ++j) {
+                const uint32_t n = frames - f0 < kScSub ? frames - f0 : kScSub;
+                float g = scPoints_[j];
+                const float dg = (scPoints_[j + 1] - g) / (float)n;
+                for (uint32_t i = f0; i < f0 + n; ++i) {
+                    g += dg;
+                    x[2 * i]     *= g;
+                    x[2 * i + 1] *= g;
+                }
+            }
+        }
 
         /* Pan once, in the channel's own scratch, before it is sent anywhere:
          * every send then carries the same placement, as on a desk. After the

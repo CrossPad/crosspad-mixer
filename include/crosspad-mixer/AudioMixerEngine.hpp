@@ -192,6 +192,38 @@ public:
     /// The processor's output, the last block's peak a side.
     void  getFxLevel    (float& left, float& right) const;
 
+    // ── Sidechain ducking ──────────────────────────────────────────────────
+    //
+    // Key channels (a kick) drive a detector; duck channels (a bass, a pad)
+    // are turned down by it in the same render pass, before their pan, fader
+    // and sends -- no block of latency. The key is the channel's own audio as
+    // its node made it: before its fader, pan and mute, so a muted kick still
+    // pumps the rest (a ghost key) and moving its fader does not move the
+    // ducking. A channel that is both key and duck is not ducked (it would
+    // squash itself). Works when at least one channel is key and one duck.
+    // Saved with the desk. Not from the render thread.
+    struct SidechainParams {
+        /// The key level above which ducking starts, dBFS.
+        float thresholdDb = -30.0f;
+        /// The most the duck channels go down, dB (positive).
+        float depthDb = 12.0f;
+        /// How fast the duck goes down when the key rises, ms (time constant).
+        float attackMs = 2.0f;
+        /// How fast it comes back after the key falls, ms (time constant):
+        /// the "pump" length.
+        float releaseMs = 180.0f;
+    };
+    void  setSidechainKey (ChannelId ch, bool on);
+    bool  isSidechainKey  (ChannelId ch) const;
+    void  setSidechainDuck(ChannelId ch, bool on);
+    bool  isSidechainDuck (ChannelId ch) const;
+    void  setSidechain    (const SidechainParams& p);
+    SidechainParams getSidechain() const;
+    /// Whether a key and a duck channel are both set, i.e. it is working.
+    bool  isSidechainActive() const;
+    /// The deepest duck gain since the last read (1.0 = no ducking), and resets it.
+    float takeSidechainGain();
+
     // ── Output bus control ─────────────────────────────────────────────────
 
     void  setOutputVolume(OutputId out, float vol);
@@ -359,6 +391,8 @@ private:
         std::atomic<float> trimPan{0.0f};
         std::atomic<bool>  tapOnly{false};
         std::atomic<float> fxSend{0.0f};
+        std::atomic<bool>  scKey{false};
+        std::atomic<bool>  scDuck{false};
         std::atomic<float> peakL{0.0f};
         std::atomic<float> peakR{0.0f};
 
@@ -416,6 +450,24 @@ private:
     std::atomic<float>                 fxPeakL_{0.0f};
     std::atomic<float>                 fxPeakR_{0.0f};
     crosspad::dsp::AlignedVector<float> fxBus_;
+
+    /* Sidechain: the detector runs per kScSub frames, and the duck gain is a
+     * line between those points -- a few floats a block, not a buffer. */
+    static constexpr uint32_t kScSub = 8;
+    static constexpr uint32_t kScMaxPoints = 512 / kScSub + 1;   // the largest block the engine runs
+    /* Work the gain out for this block into scPoints_; false when there is
+     * nothing to duck (no key or no duck channel, or the key is quiet and
+     * the gain has come back to unity). Render thread only. */
+    bool sidechainGains(uint32_t frames);
+    void updateSidechainCoefs();   ///< from the params and the rate; not the render thread
+    std::atomic<float> scThreshDb_{-30.0f}, scDepthDb_{12.0f}, scAttackMs_{2.0f}, scReleaseMs_{180.0f};
+    std::atomic<float> scThresh_{0.0316f};   ///< linear
+    std::atomic<float> scFloor_{0.251f};     ///< linear: the deepest the gain goes
+    std::atomic<float> scAtk_{1.0f}, scRel_{1.0f};   ///< one-pole steps per kScSub frames
+    std::atomic<float> scMin_{1.0f};         ///< deepest gain since takeSidechainGain()
+    float scGain_ = 1.0f;                    ///< the smoothed duck gain; render thread only
+    float scLast_ = 1.0f;                    ///< the gain the last block ended on; render thread only
+    float scPoints_[kScMaxPoints] = {};      ///< render thread only
     /* One per output that can be EQ'd -- the ones a board plays through, not
      * all eight slots. Internal RAM on this hardware is counted in hundreds
      * of bytes at boot (see EqChain), and an EQ across a recording bus is
