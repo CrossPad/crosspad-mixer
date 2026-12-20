@@ -498,13 +498,17 @@ void detail_labels()
     }
 }
 
-void sc_param_cb(lv_event_t*)
+void sc_param_cb(lv_event_t* e)
 {
     auto& m = getMixerEngine();
     AudioMixerEngine::SidechainParams sc = m.getSidechain();
-    if (s_dScThr)   sc.thresholdDb = (float)lv_slider_get_value(s_dScThr);
-    if (s_dScDepth) sc.depthDb     = (float)lv_slider_get_value(s_dScDepth);
-    if (s_dScRel)   sc.releaseMs   = (float)lv_slider_get_value(s_dScRel);
+    /* Only the slider that moved: reading all three back rounded a saved
+     * threshold or depth to whole dB, and clamped a release to the slider. */
+    const lv_obj_t* t = (const lv_obj_t*)lv_event_get_target(e);
+    if (t == s_dScThr)        sc.thresholdDb = (float)lv_slider_get_value(s_dScThr);
+    else if (t == s_dScDepth) sc.depthDb     = (float)lv_slider_get_value(s_dScDepth);
+    else if (t == s_dScRel)   sc.releaseMs   = (float)lv_slider_get_value(s_dScRel);
+    else return;
     m.setSidechain(sc);
     detail_labels();
 }
@@ -794,7 +798,7 @@ void open_detail(int idx)
         detail_line("", &s_dScDepthLabel);
         s_dScDepth = detail_slider(0, 48, (int32_t)lroundf(sc.depthDb), color, sc_param_cb, nullptr);
         detail_line("", &s_dScRelLabel);
-        s_dScRel = detail_slider(10, 1000, (int32_t)lroundf(sc.releaseMs), color, sc_param_cb, nullptr);
+        s_dScRel = detail_slider(10, 2000, (int32_t)lroundf(sc.releaseMs), color, sc_param_cb, nullptr);   // the engine's range
     }
     lv_obj_t* done = make_button(s_detail, 120, 28, LV_SYMBOL_OK " Done", [](lv_event_t*) { close_detail(); }, nullptr);
     lv_obj_set_style_bg_color(done, kAccent, 0);

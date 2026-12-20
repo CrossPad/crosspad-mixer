@@ -187,6 +187,12 @@ bool MixerPresets::applyFactory(int slot)
         if (m.isOutputHeard(o)) { if (nHeard < 2) heard[nHeard++] = o; }
         else if (rec < 0) rec = o;
     }
+    /* A factory desk is a clean start: no channel keys or ducks another. */
+    for (uint8_t ch = 0; ch < m.maxChannels(); ++ch) {
+        if (!m.isChannelActive(ch)) continue;
+        m.setSidechainKey(ch, false);
+        m.setSidechainDuck(ch, false);
+    }
     for (size_t k = 0; k < f.count; ++k) {
         const Send& s = f.sends[k];
         for (uint8_t ch = 0; ch < m.maxChannels(); ++ch) {

@@ -224,3 +224,27 @@ TEST_CASE("Sidechain: settings are kept in range", "[mixer][sidechain]") {
     CHECK(q.attackMs == 0.1f);
     CHECK(q.releaseMs == 2000.0f);
 }
+
+TEST_CASE("Sidechain: after a hit the duck gets all the way home and the block is flat", "[mixer][sidechain]") {
+    for (float relMs : {180.0f, 2000.0f}) {    // the default, and the longest the engine takes
+        Rig r;
+        Hold bass(0.5f);
+        Kick kick(0.9f, 2000, 1u << 30);        // one hit, then silence
+        const auto b = r.eng.addChannel(&bass, "Bass");
+        const auto k = r.eng.addChannel(&kick, "Kick");
+        r.eng.setRouteEnabled(b, 0, true);
+        r.eng.setSidechainKey(k, true);
+        r.eng.setSidechainDuck(b, true);
+        AudioMixerEngine::SidechainParams p;
+        p.releaseMs = relMs;
+        r.eng.setSidechain(p);
+        r.lowest(20);
+        REQUIRE(r.eng.takeSidechainGain() < 0.9f);
+        const int blocks = (int)(relMs * 30.0f * kRate / 1000.0f / kFrames);   // 30 release times
+        for (int i = 0; i < blocks; ++i) r.render();
+        r.eng.takeSidechainGain();
+        r.render();
+        CHECK(r.eng.takeSidechainGain() == 1.0f);   // exactly 1: the duck pass is off again
+        CHECK(r.bus[0][0] == 0.5f);
+    }
+}

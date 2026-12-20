@@ -460,8 +460,13 @@ bool AudioMixerEngine::sidechainGains(uint32_t frames) {
         }
         float want = pk > thr ? thr / pk : 1.0f;
         if (want < floorG) want = floorG;
-        g += (want < g ? atk : rel) * (want - g);
-        if (g > 0.99999f && want == 1.0f) g = 1.0f;   // home: lets the block count as flat
+        const float next = g + (want < g ? atk : rel) * (want - g);
+        /* Home: lets the block count as flat. Not at a fixed 1 - 1e-5: with a
+         * release of ~100 ms or more the step rel * (1 - g) falls under half a
+         * float ulp of 1 first (g stopped at 0.99997 at 180 ms, 0.99967 at
+         * 2000 ms) and every later block ran the duck pass. So: home once the
+         * step no longer moves it, or within 1e-4 (-0.0009 dB). */
+        g = (want == 1.0f && (next == g || 1.0f - next < 1e-4f)) ? 1.0f : next;
         scPoints_[j + 1] = g;
         if (g < deepest) deepest = g;
     }
