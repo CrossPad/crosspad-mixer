@@ -37,6 +37,7 @@
  */
 
 #include "crosspad-mixer/MixerApp.hpp"
+#include "crosspad-gui/design/cp_scale.h"
 #include "crosspad-mixer/AudioMixerEngine.hpp"
 #include "crosspad-mixer/MixerPresets.hpp"
 #include "crosspad-mixer/OutputLimitTick.hpp"
@@ -345,13 +346,13 @@ lv_obj_t* make_button(lv_obj_t* parent, int32_t w, int32_t h, const char* text, 
                       const lv_font_t* font = &lv_font_montserrat_14)
 {
     lv_obj_t* b = lv_button_create(parent);
-    lv_obj_set_size(b, w, h);
+    lv_obj_set_size(b, CP_S(w), CP_S(h));
     lv_obj_set_style_pad_all(b, 0, 0);
-    lv_obj_set_style_radius(b, 6, 0);
+    lv_obj_set_style_radius(b, CP_S(6), 0);
     lv_obj_set_style_shadow_width(b, 0, 0);
     lv_obj_set_style_bg_color(b, kTrack, 0);
     lv_obj_set_style_outline_color(b, kFocus, LV_STATE_FOCUS_KEY);
-    lv_obj_set_style_outline_width(b, 2, LV_STATE_FOCUS_KEY);
+    lv_obj_set_style_outline_width(b, CP_S(2), LV_STATE_FOCUS_KEY);
     if (cb) lv_obj_add_event_cb(b, cb, LV_EVENT_CLICKED, ud);
     lv_obj_t* l = lv_label_create(b);
     lv_obj_set_style_text_font(l, font, 0);
@@ -376,22 +377,22 @@ void paint(lv_obj_t* b, bool on, lv_color_t onColor)
 lv_obj_t* make_slider(lv_obj_t* parent, int32_t min, int32_t max, lv_color_t fill, lv_event_cb_t cb, void* ud)
 {
     lv_obj_t* s = lv_slider_create(parent);
-    lv_obj_set_height(s, 8);
+    lv_obj_set_height(s, CP_S(8));
     lv_slider_set_range(s, min, max);
     lv_obj_set_style_bg_color(s, kTrack, LV_PART_MAIN);
     lv_obj_set_style_bg_opa(s, LV_OPA_COVER, LV_PART_MAIN);
-    lv_obj_set_style_radius(s, 4, LV_PART_MAIN);
+    lv_obj_set_style_radius(s, CP_S(4), LV_PART_MAIN);
     lv_obj_set_style_bg_color(s, fill, LV_PART_INDICATOR);
-    lv_obj_set_style_radius(s, 4, LV_PART_INDICATOR);
+    lv_obj_set_style_radius(s, CP_S(4), LV_PART_INDICATOR);
     lv_obj_set_style_bg_color(s, kKnob, LV_PART_KNOB);
-    lv_obj_set_style_radius(s, 5, LV_PART_KNOB);
-    lv_obj_set_style_pad_hor(s, 5, LV_PART_KNOB);
-    lv_obj_set_style_pad_ver(s, 8, LV_PART_KNOB);
+    lv_obj_set_style_radius(s, CP_S(5), LV_PART_KNOB);
+    lv_obj_set_style_pad_hor(s, CP_S(5), LV_PART_KNOB);
+    lv_obj_set_style_pad_ver(s, CP_S(8), LV_PART_KNOB);
     lv_obj_set_style_shadow_width(s, 0, LV_PART_KNOB);
     lv_obj_set_style_bg_color(s, kAccent, (lv_style_selector_t)LV_PART_KNOB | LV_STATE_FOCUSED);
     lv_obj_set_style_bg_color(s, kAccent, (lv_style_selector_t)LV_PART_KNOB | LV_STATE_EDITED);
     lv_obj_set_style_outline_width(s, 0, LV_STATE_FOCUS_KEY);
-    lv_obj_set_ext_click_area(s, 12);
+    lv_obj_set_ext_click_area(s, CP_S(12));
     if (cb) lv_obj_add_event_cb(s, cb, LV_EVENT_VALUE_CHANGED, ud);
     return s;
 }
@@ -638,8 +639,8 @@ void open_detail(int idx)
     lv_obj_add_flag(s_detail, LV_OBJ_FLAG_FLOATING);
     lv_obj_set_style_bg_color(s_detail, kBg, 0);
     lv_obj_set_style_bg_opa(s_detail, LV_OPA_COVER, 0);
-    lv_obj_set_style_pad_all(s_detail, 8, 0);
-    lv_obj_set_style_pad_row(s_detail, 8, 0);
+    lv_obj_set_style_pad_all(s_detail, CP_S(8), 0);
+    lv_obj_set_style_pad_row(s_detail, CP_S(8), 0);
     lv_obj_set_flex_flow(s_detail, LV_FLEX_FLOW_COLUMN);
     lv_obj_set_flex_align(s_detail, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
     lv_obj_add_flag(s_detail, LV_OBJ_FLAG_SCROLLABLE);
@@ -693,9 +694,9 @@ void open_detail(int idx)
         auto* g = gains();
         detail_line("Source", nullptr);
         lv_obj_t* seg = make_box(s_detail);
-        lv_obj_set_size(seg, LV_PCT(94), 28);
+        lv_obj_set_size(seg, LV_PCT(94), CP_S(28));
         lv_obj_set_flex_flow(seg, LV_FLEX_FLOW_ROW);
-        lv_obj_set_style_pad_column(seg, 4, 0);
+        lv_obj_set_style_pad_column(seg, CP_S(4), 0);
         const int cur = g->source(s_gainInput);
         for (int i = 0; i < g->sources(s_gainInput) && i < kMaxSrcChoices; ++i) {
             lv_obj_t* b = make_button(seg, 10, 28, g->sourceName(s_gainInput, i), [](lv_event_t* e) {
@@ -734,9 +735,9 @@ void open_detail(int idx)
         const int n = heard_outputs(heard);
         detail_line("Monitor", nullptr);
         lv_obj_t* seg = make_box(s_detail);
-        lv_obj_set_size(seg, LV_PCT(94), 28);
+        lv_obj_set_size(seg, LV_PCT(94), CP_S(28));
         lv_obj_set_flex_flow(seg, LV_FLEX_FLOW_ROW);
-        lv_obj_set_style_pad_column(seg, 4, 0);
+        lv_obj_set_style_pad_column(seg, CP_S(4), 0);
         int k = 0;
         auto choice = [&](const char* text, uint32_t mask) {
             lv_obj_t* b = make_button(seg, 10, 28, text, [](lv_event_t* e) {
@@ -772,9 +773,9 @@ void open_detail(int idx)
         /* Sidechain: a kick as the key ducks the bass and the pads under it. */
         detail_line("Sidechain", nullptr);
         lv_obj_t* seg = make_box(s_detail);
-        lv_obj_set_size(seg, LV_PCT(94), 28);
+        lv_obj_set_size(seg, LV_PCT(94), CP_S(28));
         lv_obj_set_flex_flow(seg, LV_FLEX_FLOW_ROW);
-        lv_obj_set_style_pad_column(seg, 4, 0);
+        lv_obj_set_style_pad_column(seg, CP_S(4), 0);
         static const char* const kRoleNames[kScRoles] = {"off", "key", "duck"};
         for (int i = 0; i < kScRoles; ++i) {
             lv_obj_t* b = make_button(seg, 10, 28, kRoleNames[i], [](lv_event_t* e) {
@@ -890,8 +891,8 @@ void open_name(int slot)
     lv_obj_add_flag(s_nameOv, LV_OBJ_FLAG_FLOATING);
     lv_obj_set_style_bg_color(s_nameOv, kBg, 0);
     lv_obj_set_style_bg_opa(s_nameOv, LV_OPA_COVER, 0);
-    lv_obj_set_style_pad_all(s_nameOv, 4, 0);
-    lv_obj_set_style_pad_row(s_nameOv, 4, 0);
+    lv_obj_set_style_pad_all(s_nameOv, CP_S(4), 0);
+    lv_obj_set_style_pad_row(s_nameOv, CP_S(4), 0);
     lv_obj_set_flex_flow(s_nameOv, LV_FLEX_FLOW_COLUMN);
     lv_obj_t* t = lv_label_create(s_nameOv);
     lv_obj_set_style_text_color(t, kText, 0);
@@ -955,8 +956,8 @@ int32_t s_togY   = 134 - 25;
 void fit_area(lv_obj_t* parent)
 {
     lv_obj_update_layout(parent);
-    const int32_t dW = LV_MAX(0, lv_obj_get_content_width(parent) - 320);
-    const int32_t dH = LV_MAX(0, lv_obj_get_content_height(parent) - 200);
+    const int32_t dW = LV_MAX(0, cp_unscale(lv_obj_get_content_width(parent)) - 320);
+    const int32_t dH = LV_MAX(0, cp_unscale(lv_obj_get_content_height(parent)) - 200);
     s_rowW = 312 + dW;
     s_tabStep = (s_rowW + 3) / kPages;          // 63 on the design
     s_tabW = s_tabStep - 4;
@@ -1056,9 +1057,9 @@ lv_obj_t* plain(lv_obj_t* p, int32_t x, int32_t y, int32_t w, int32_t h, int32_t
                 lv_opa_t opa = LV_OPA_COVER)
 {
     lv_obj_t* o = make_box(p);
-    lv_obj_set_pos(o, x, y);
-    lv_obj_set_size(o, w, h);
-    lv_obj_set_style_radius(o, radius, 0);
+    lv_obj_set_pos(o, CP_S(x), CP_S(y));
+    lv_obj_set_size(o, CP_S(w), CP_S(h));
+    lv_obj_set_style_radius(o, CP_S(radius), 0);
     lv_obj_set_style_bg_color(o, c, 0);
     lv_obj_set_style_bg_opa(o, opa, 0);
     lv_obj_remove_flag(o, LV_OBJ_FLAG_CLICKABLE);
@@ -1070,7 +1071,7 @@ lv_obj_t* text(lv_obj_t* p, const lv_font_t* f, lv_color_t c, int32_t x, int32_t
     lv_obj_t* l = lv_label_create(p);
     lv_obj_set_style_text_font(l, f, 0);
     lv_obj_set_style_text_color(l, c, 0);
-    lv_obj_set_pos(l, x, y);
+    lv_obj_set_pos(l, CP_S(x), CP_S(y));
     lv_label_set_text(l, t ? t : "");
     lv_obj_remove_flag(l, LV_OBJ_FLAG_CLICKABLE);
     return l;
@@ -1146,7 +1147,7 @@ void paint_fader_row(int vi)
         muted = m.isChannelMuted(r.id);
         dimmed = muted || (m.isAnySoloed() && !m.isChannelSoloed(r.id));
     }
-    lv_obj_set_style_border_width(r.box, vi == s_focus ? 2 : 0, 0);
+    lv_obj_set_style_border_width(r.box, CP_S(vi == s_focus ? 2 : 0), 0);
     lv_obj_set_style_text_color(r.name, dimmed ? kDim : kText, 0);
 
     char buf[24];
@@ -1154,24 +1155,24 @@ void paint_fader_row(int vi)
         const float p = m.getChannelPan(r.id);
         const int32_t mid = kPanX + s_panW / 2, y = s_zoneH / 2 - 2;
         const int32_t x = mid + (int32_t)lroundf(p * (float)s_panW * 0.5f);
-        lv_obj_set_pos(r.well, kPanX, y);
-        lv_obj_set_size(r.well, s_panW, 4);
+        lv_obj_set_pos(r.well, CP_S(kPanX), CP_S(y));
+        lv_obj_set_size(r.well, CP_S(s_panW), CP_S(4));
         lv_obj_remove_flag(r.center, LV_OBJ_FLAG_HIDDEN);
-        lv_obj_set_pos(r.fill, x < mid ? x : mid, y);
-        lv_obj_set_size(r.fill, x < mid ? mid - x : x - mid, 4);
-        lv_obj_set_size(r.knob, 10, 26);
-        lv_obj_set_pos(r.knob, x - 5, s_zoneH / 2 - 13);
+        lv_obj_set_pos(r.fill, CP_S(x < mid ? x : mid), CP_S(y));
+        lv_obj_set_size(r.fill, CP_S(x < mid ? mid - x : x - mid), CP_S(4));
+        lv_obj_set_size(r.knob, CP_S(10), CP_S(26));
+        lv_obj_set_pos(r.knob, CP_S(x - 5), CP_S(s_zoneH / 2 - 13));
         pan_text(buf, sizeof(buf), p);
         set_text(r.val, buf + 4);                  // "pan L12" -> "L12"
     } else {
         const int32_t y = s_zoneH - (int32_t)lroundf(row_level(r) * (float)s_zoneH);
-        lv_obj_set_pos(r.well, kTrackX, 0);
-        lv_obj_set_size(r.well, 4, s_zoneH);
+        lv_obj_set_pos(r.well, CP_S(kTrackX), 0);
+        lv_obj_set_size(r.well, CP_S(4), CP_S(s_zoneH));
         lv_obj_add_flag(r.center, LV_OBJ_FLAG_HIDDEN);
-        lv_obj_set_pos(r.fill, kTrackX, y);
-        lv_obj_set_size(r.fill, 4, s_zoneH - y);
-        lv_obj_set_size(r.knob, 30, 10);
-        lv_obj_set_pos(r.knob, kTrackX + 2 - 15, y - 5);
+        lv_obj_set_pos(r.fill, CP_S(kTrackX), CP_S(y));
+        lv_obj_set_size(r.fill, CP_S(4), CP_S(s_zoneH - y));
+        lv_obj_set_size(r.knob, CP_S(30), CP_S(10));
+        lv_obj_set_pos(r.knob, CP_S(kTrackX + 2 - 15), CP_S(y - 5));
         level_text(r, buf, sizeof(buf));
         set_text(r.val, buf);
     }
@@ -1241,7 +1242,7 @@ void paint_route_row(int vi)
         set_text(val, on ? buf : "off");
         const lv_color_t ink = on ? out_color(o) : kDim;
         if (!lv_color_eq(lv_obj_get_style_text_color(val, LV_PART_MAIN), ink)) lv_obj_set_style_text_color(val, ink, 0);
-        lv_obj_set_style_border_width(cell, vi == s_focus && o == s_rcol ? 2 : 0, 0);
+        lv_obj_set_style_border_width(cell, CP_S(vi == s_focus && o == s_rcol ? 2 : 0), 0);
         n += on;
     }
     char buf[12];
@@ -1256,7 +1257,7 @@ void paint_preset_row(int vi)
     if (!box) return;
     const bool sel = vi == s_psel;
     lv_obj_set_style_bg_color(box, sel ? kRowBg : kWell, 0);
-    lv_obj_set_style_border_width(box, sel ? 2 : 0, 0);
+    lv_obj_set_style_border_width(box, CP_S(sel ? 2 : 0), 0);
     if (vi == s_loaded) lv_obj_remove_flag(s_rowTag[vi], LV_OBJ_FLAG_HIDDEN);
     else                lv_obj_add_flag(s_rowTag[vi], LV_OBJ_FLAG_HIDDEN);
 }
@@ -1307,8 +1308,8 @@ void paint_keys()
         lv_obj_t* b = s_keys[k];
         if (k >= n) { lv_obj_add_flag(b, LV_OBJ_FLAG_HIDDEN); continue; }
         lv_obj_remove_flag(b, LV_OBJ_FLAG_HIDDEN);
-        lv_obj_set_pos(b, 4 + k * (w + 4), s_keyY);
-        lv_obj_set_width(b, w);
+        lv_obj_set_pos(b, CP_S(4 + k * (w + 4)), CP_S(s_keyY));
+        lv_obj_set_width(b, CP_S(w));
         set_text(lv_obj_get_child(b, 0), labels[k]);
         lv_obj_set_style_text_font(lv_obj_get_child(b, 0),
                                    std::strlen(labels[k]) > 7 ? &lv_font_montserrat_10 : &lv_font_montserrat_14, 0);
@@ -1594,8 +1595,8 @@ void enc_add(lv_obj_t* o, void* focusUd = nullptr, bool framed = false)
     if (!s_encGroup || !o) return;
     lv_group_add_obj(s_encGroup, o);
     lv_obj_set_style_outline_color(o, kFocus, LV_STATE_FOCUS_KEY);
-    lv_obj_set_style_outline_width(o, 2, LV_STATE_FOCUS_KEY);
-    lv_obj_set_style_outline_pad(o, 1, LV_STATE_FOCUS_KEY);
+    lv_obj_set_style_outline_width(o, CP_S(2), LV_STATE_FOCUS_KEY);
+    lv_obj_set_style_outline_pad(o, CP_S(1), LV_STATE_FOCUS_KEY);
     if (framed) lv_obj_add_event_cb(o, focus_cb, LV_EVENT_FOCUSED, focusUd);
 #else
     (void)o; (void)focusUd; (void)framed;
@@ -1612,10 +1613,10 @@ lv_obj_t* row_base(int vi, int32_t h, int32_t step, lv_color_t stripe, const cha
     lv_obj_set_style_border_color(b, kAccent, 0);
     plain(b, 0, 0, 4, h, 0, stripe);
     lv_obj_t* n = text(b, &lv_font_montserrat_14, kText, 10, 4, name);
-    lv_obj_set_width(n, kRouteNameW - 12);
+    lv_obj_set_width(n, CP_S(kRouteNameW - 12));
     lv_label_set_long_mode(n, LV_LABEL_LONG_CLIP);
     lv_obj_t* s = text(b, &lv_font_montserrat_10, kDim, 10, h - 16, "");
-    lv_obj_set_width(s, kRouteNameW - 12);
+    lv_obj_set_width(s, CP_S(kRouteNameW - 12));
     lv_label_set_long_mode(s, LV_LABEL_LONG_CLIP);
     if (nameOut) *nameOut = n;
     if (subOut) *subOut = s;
@@ -1627,7 +1628,7 @@ lv_obj_t* row_base(int vi, int32_t h, int32_t step, lv_color_t stripe, const cha
 lv_obj_t* strip_text(lv_obj_t* b, const lv_font_t* f, lv_color_t c, int32_t y, const char* t)
 {
     lv_obj_t* l = text(b, f, c, 2, y, t);
-    lv_obj_set_width(l, s_stripW - 4);
+    lv_obj_set_width(l, CP_S(s_stripW - 4));
     lv_obj_set_style_text_align(l, LV_TEXT_ALIGN_CENTER, 0);
     lv_label_set_long_mode(l, LV_LABEL_LONG_CLIP);
     return l;
@@ -1679,9 +1680,9 @@ void build_fader_row(int vi, Row& r)
     r.center = plain(r.zone, s_stripW / 2 - 1, s_zoneH / 2 - 7, 2, 14, 1, kDim);
     r.fill = plain(r.zone, kTrackX, s_zoneH, 4, 0, 2, row_color(r));
     r.knob = plain(r.zone, kTrackX + 2 - 15, s_zoneH - 5, 30, 10, 3, kKnob);
-    lv_obj_set_style_shadow_width(r.knob, 3, 0);
+    lv_obj_set_style_shadow_width(r.knob, CP_S(3), 0);
     lv_obj_set_style_shadow_opa(r.knob, LV_OPA_50, 0);
-    lv_obj_set_style_shadow_offset_y(r.knob, 1, 0);
+    lv_obj_set_style_shadow_offset_y(r.knob, CP_S(1), 0);
     r.val = strip_text(b, &lv_font_montserrat_10, kDim, kZoneY + s_zoneH + 1, "");
 
     /* IN: MON, and the socket where the input has a choice of them;
@@ -1713,8 +1714,8 @@ void build_route_row(int vi, uint8_t ch)
         text(cell, &lv_font_montserrat_10, kDim, 5, 1, "off");
         void* ud = (void*)(uintptr_t)(vi | (o << 8));
         lv_obj_t* s = make_slider(cell, 0, 100, out_color((uint8_t)o), route_cb, ud);
-        lv_obj_set_pos(s, 6, 16);
-        lv_obj_set_width(s, w - 12);
+        lv_obj_set_pos(s, CP_S(6), CP_S(16));
+        lv_obj_set_width(s, CP_S(w - 12));
         lv_obj_add_event_cb(s, route_cb, LV_EVENT_PRESSED, ud);
         lv_obj_add_event_cb(s, route_key_cb, (lv_event_code_t)(LV_EVENT_KEY | LV_EVENT_PREPROCESS), ud);
         enc_add(s, ud, true);
@@ -1734,7 +1735,7 @@ void build_route_head()
         char name[24];
         out_label(name, sizeof(name), (uint8_t)o);
         lv_obj_t* l = text(s_head, &lv_font_montserrat_10, out_color((uint8_t)o), kRouteNameW + o * (w + 4), 0, name);
-        lv_obj_set_width(l, w);
+        lv_obj_set_width(l, CP_S(w));
         lv_obj_set_style_text_align(l, LV_TEXT_ALIGN_CENTER, 0);
         lv_label_set_long_mode(l, LV_LABEL_LONG_CLIP);
     }
@@ -1754,10 +1755,10 @@ void build_preset_row(int vi)
                         i.kind == crosspad::MixerPresets::Kind::Saved   ? "saved"
                         : i.kind == crosspad::MixerPresets::Kind::Factory ? "starting point"
                                                                           : "empty -- SAVE AS puts the desk here");
-    lv_obj_set_width(s_rowSub[vi], 230);
+    lv_obj_set_width(s_rowSub[vi], CP_S(230));
     lv_label_set_long_mode(s_rowSub[vi], LV_LABEL_LONG_DOT);
     s_rowTag[vi] = text(b, &lv_font_montserrat_10, kAccent, 0, 0, "LOADED");
-    lv_obj_align(s_rowTag[vi], LV_ALIGN_RIGHT_MID, -12, 0);
+    lv_obj_align(s_rowTag[vi], LV_ALIGN_RIGHT_MID, CP_S(-12), 0);
     s_visRow[vi] = b;
 }
 
@@ -1786,8 +1787,8 @@ void build_section()
      * the head naming its columns. */
     const bool strips = fader_page(s_page);
     const int32_t head = s_page == kRoute ? kHeadH : 0;
-    lv_obj_set_pos(s_list, 4, kListY + head);
-    lv_obj_set_size(s_list, s_rowW, s_listH - head);
+    lv_obj_set_pos(s_list, CP_S(4), CP_S(kListY + head));
+    lv_obj_set_size(s_list, CP_S(s_rowW), CP_S(s_listH - head));
     lv_obj_set_scroll_dir(s_list, strips ? LV_DIR_HOR : LV_DIR_VER);
     lv_obj_set_scroll_snap_x(s_list, strips ? LV_SCROLL_SNAP_START : LV_SCROLL_SNAP_NONE);
     lv_obj_set_scroll_snap_y(s_list, strips ? LV_SCROLL_SNAP_NONE : LV_SCROLL_SNAP_START);
@@ -1862,9 +1863,9 @@ void tick_cb(lv_timer_t*)
             r.peakHold = peak > r.peakHold ? peak : r.peakHold * 0.95f;
             if (r.meter && !lv_obj_has_flag(r.meter, LV_OBJ_FLAG_HIDDEN)) {
                 const int32_t h = peak_to_meter(r.shown) * s_zoneH / 100;
-                lv_obj_set_pos(r.meter, kMeterX, s_zoneH - h);
-                lv_obj_set_height(r.meter, h);
-                lv_obj_set_y(r.peakMark, s_zoneH - peak_to_meter(r.peakHold) * s_zoneH / 100 - 1);
+                lv_obj_set_pos(r.meter, CP_S(kMeterX), CP_S(s_zoneH - h));
+                lv_obj_set_height(r.meter, CP_S(h));
+                lv_obj_set_y(r.peakMark, CP_S(s_zoneH - peak_to_meter(r.peakHold) * s_zoneH / 100 - 1));
             }
             paint_fader_row(vi);
         }
@@ -1897,8 +1898,8 @@ lv_obj_t* Mixer_create(lv_obj_t* parent, App* app)
     lv_obj_remove_style_all(s_list);
     lv_obj_set_scrollbar_mode(s_list, LV_SCROLLBAR_MODE_OFF);
     s_head = make_box(s_root);
-    lv_obj_set_pos(s_head, 4, kListY);
-    lv_obj_set_size(s_head, s_rowW, kHeadH);
+    lv_obj_set_pos(s_head, CP_S(4), CP_S(kListY));
+    lv_obj_set_size(s_head, CP_S(s_rowW), CP_S(kHeadH));
     /* A fade along a list's bottom: rows scroll on under it. */
     s_fade = plain(s_root, 0, kListY + s_listH - 14, 320, 14, 0, kBg);
     lv_obj_set_style_bg_main_opa(s_fade, LV_OPA_TRANSP, 0);
