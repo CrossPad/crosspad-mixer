@@ -37,6 +37,7 @@
  */
 
 #include "crosspad-mixer/MixerApp.hpp"
+#include "crosspad-gui/platform/psram_placement.h"
 #include "crosspad-mixer/AudioMixerEngine.hpp"
 #include "crosspad-mixer/MixerPresets.hpp"
 #include "crosspad-mixer/OutputLimitTick.hpp"
@@ -964,7 +965,7 @@ lv_obj_t* s_fade = nullptr;        // a list's bottom edge, rows scrolling on un
 lv_obj_t* s_keys[kKeys] = {};
 lv_obj_t* s_visRow[kVisMax] = {};  // each visible row's box
 /* ROUTE: each cell, the send's value (child 0) over its slider (child 1). */
-lv_obj_t* s_chips[kMixerMaxChannels][kMixerMaxOutputs] = {};
+CROSSPAD_GUI_PSRAM_BSS lv_obj_t* s_chips[kMixerMaxChannels][kMixerMaxOutputs];
 lv_obj_t* s_rowSub[kVisMax] = {};  // ROUTE / PRESETS rows: the line under the name
 lv_obj_t* s_rowTag[kVisMax] = {};  // PRESETS: LOADED
 
