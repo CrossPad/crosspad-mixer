@@ -109,6 +109,9 @@ const Look kLooks[] = {
     {"IN1",     "Mic",      0xB48CFF, kIn},
     {"IN2",     "Line 1/2", 0xFF9552, kIn},
     {"IN3",     "Line 3/4", 0xFFCF99, kIn},
+    /* The PC simulator's two input sockets. */
+    {"Input 1", "In 1",     0xB48CFF, kIn},
+    {"Input 2", "In 2",     0xFF9552, kIn},
     {"Sampler", "Sampler", 0xC6FF47, kSources},
     {"Pitched", "Pitched", 0x5AC8FF, kSources},
     {"Click",   "Click",   0xFF7A9A, kSources},
@@ -271,6 +274,7 @@ int heard_outputs(uint8_t* out)
 /// Which heard outputs @p ch is sent to, bit i = the i-th heard output.
 uint32_t monitor_mask(uint8_t ch)
 {
+    if (getMixerEngine().isChannelMuted(ch)) return 0;
     uint8_t heard[kMixerMaxOutputs];
     const int n = heard_outputs(heard);
     uint32_t mask = 0;
@@ -290,6 +294,9 @@ void set_monitor(uint8_t ch, uint32_t mask)
         if (on && m.getRouteVolume(ch, heard[i]) <= 0.0f) m.setRouteVolume(ch, heard[i], 1.0f);
         m.setRouteEnabled(ch, heard[i], on);
     }
+    /* IN has no mute key: a mute saved with the desk goes when the input is
+     * to be heard. */
+    if (mask) m.setChannelMute(ch, false);
 }
 
 /// An output as MONITOR names it: the last word of its name ("Out 1/2" is
