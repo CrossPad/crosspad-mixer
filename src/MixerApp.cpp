@@ -110,8 +110,8 @@ const Look kLooks[] = {
     {"IN2",     "Line 1/2", 0xFF9552, kIn},
     {"IN3",     "Line 3/4", 0xFFCF99, kIn},
     /* The PC simulator's two input sockets. */
-    {"Input 1", "In 1",     0xB48CFF, kIn},
-    {"Input 2", "In 2",     0xFF9552, kIn},
+    {"Input 1", "In 1/2",   0xB48CFF, kIn},
+    {"Input 2", "In 3/4",   0xFF9552, kIn},
     {"Sampler", "Sampler", 0xC6FF47, kSources},
     {"Pitched", "Pitched", 0x5AC8FF, kSources},
     {"Click",   "Click",   0xFF7A9A, kSources},
