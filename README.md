@@ -4,6 +4,7 @@ Audio mixer/router — dynamic IAudioNode channels, multi-output routing
 
 ## Changelog
 
+- **0.24.1**: its route grid state lives in PSRAM, leaving internal RAM to WiFi
 - **0.24.0**: sharp at any window size on the PC simulator (`--hires`); the simulator's inputs are on IN; MON unmutes
 - **0.23.0**: sidechain ducking keyed by a channel's audio
 - **0.22.1**: fix: the limiter light on OUT shows the truth

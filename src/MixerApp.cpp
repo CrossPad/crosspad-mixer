@@ -37,6 +37,7 @@
  */
 
 #include "crosspad-mixer/MixerApp.hpp"
+#include "crosspad-gui/platform/psram_placement.h"
 #include "crosspad-gui/design/cp_scale.h"
 #include "crosspad-gui/design/cp_style.h"
 #include "crosspad-gui/components/nav_group.h"
@@ -60,6 +61,7 @@
 
 #include "lvgl.h"
 
+#include <array>
 #include <cmath>
 #include <cstdio>
 #include <cstring>
@@ -182,7 +184,7 @@ struct Row {
     uint8_t   limitLit = 0;      // ticks the limiter's light stays on
 };
 
-Row       s_rows[kMaxRows];
+auto&     s_rows = *new std::array<Row, kMaxRows>;   // allocated: on the board that is PSRAM, not internal RAM
 int       s_rowCount = 0;
 uint8_t   s_sources[kMixerMaxChannels];   // ROUTE's rows: every channel
 int       s_sourceCount = 0;
@@ -957,7 +959,7 @@ lv_obj_t* s_fade = nullptr;        // a list's bottom edge, rows scrolling on un
 lv_obj_t* s_keys[kKeys] = {};
 lv_obj_t* s_visRow[kVisMax] = {};  // each visible row's box
 /* ROUTE: each cell, the send's value (child 0) over its slider (child 1). */
-lv_obj_t* s_chips[kMixerMaxChannels][kMixerMaxOutputs] = {};
+CROSSPAD_GUI_PSRAM_BSS lv_obj_t* s_chips[kMixerMaxChannels][kMixerMaxOutputs];
 lv_obj_t* s_rowSub[kVisMax] = {};  // ROUTE / PRESETS rows: the line under the name
 lv_obj_t* s_rowTag[kVisMax] = {};  // PRESETS: LOADED
 
