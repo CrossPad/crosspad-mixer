@@ -183,7 +183,7 @@ struct Row {
     uint8_t   limitLit = 0;      // ticks the limiter's light stays on
 };
 
-Row       s_rows[kMaxRows];
+Row* const s_rows = new Row[kMaxRows];   // allocated: on the board that is PSRAM, not internal RAM
 int       s_rowCount = 0;
 uint8_t   s_sources[kMixerMaxChannels];   // ROUTE's rows: every channel
 int       s_sourceCount = 0;
@@ -1716,7 +1716,8 @@ void build_section()
         lv_group_set_editing(s_encGroup, false);
     }
     for (lv_obj_t* t : s_tabs) enc_add(t);
-    for (auto& r : s_rows) {
+    for (int i = 0; i < kMaxRows; ++i) {
+        Row& r = s_rows[i];
         r.box = r.name = r.sub = r.zone = r.well = r.fill = r.center = r.meter = r.meterWell = r.peakMark = r.knob =
             r.val = nullptr;
         r.k[0] = r.k[1] = nullptr;
