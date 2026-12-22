@@ -265,7 +265,7 @@ bool AudioMixerEngine::applyStateJson(const std::string& json) {
     /* Said, not changed: an input that loads sent to an output is a live
      * microphone or line on the speakers from boot, which is how a noise
      * floor nobody asked for reaches a recording. */
-    static const char* const kInputs[] = {"IN1", "IN2", "IN3", "Mic", "Line"};
+    static const char* const kInputs[] = {"IN1", "IN2", "IN3", "Mic", "Line", "Input 1", "Input 2"};
     for (int ch = 0; ch < kMixerMaxChannels; ++ch) {
         const auto& in = channels_[ch];
         if (!in.active.load(std::memory_order_acquire)) continue;
