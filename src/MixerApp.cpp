@@ -349,8 +349,7 @@ lv_obj_t* make_button(lv_obj_t* parent, int32_t w, int32_t h, const char* text, 
     lv_obj_set_style_radius(b, CP_S(6), 0);
     lv_obj_set_style_shadow_width(b, 0, 0);
     lv_obj_set_style_bg_color(b, kTrack, 0);
-    lv_obj_set_style_outline_color(b, kFocus, LV_STATE_FOCUS_KEY);
-    lv_obj_set_style_outline_width(b, CP_S(2), LV_STATE_FOCUS_KEY);
+    crosspad_gui::nav_focus_ring(b, kFocus);
     if (cb) lv_obj_add_event_cb(b, cb, LV_EVENT_CLICKED, ud);
     lv_obj_t* l = lv_label_create(b);
     lv_obj_set_style_text_font(l, font, 0);
@@ -389,7 +388,6 @@ lv_obj_t* make_slider(lv_obj_t* parent, int32_t min, int32_t max, lv_color_t fil
     lv_obj_set_style_shadow_width(s, 0, LV_PART_KNOB);
     lv_obj_set_style_bg_color(s, kAccent, (lv_style_selector_t)LV_PART_KNOB | LV_STATE_FOCUSED);
     lv_obj_set_style_bg_color(s, kAccent, (lv_style_selector_t)LV_PART_KNOB | LV_STATE_EDITED);
-    lv_obj_set_style_outline_width(s, 0, LV_STATE_FOCUS_KEY);
     lv_obj_set_ext_click_area(s, CP_S(12));
     if (cb) lv_obj_add_event_cb(s, cb, LV_EVENT_VALUE_CHANGED, ud);
     return s;
@@ -1117,7 +1115,7 @@ void paint_fader_row(int vi)
         muted = m.isChannelMuted(r.id);
         dimmed = muted || (m.isAnySoloed() && !m.isChannelSoloed(r.id));
     }
-    lv_obj_set_style_border_width(r.box, CP_S(vi == s_focus ? 2 : 0), 0);
+    crosspad_gui::nav_set_picked(r.box, vi == s_focus);
     lv_obj_set_style_text_color(r.name, dimmed ? kDim : kText, 0);
 
     char buf[24];
@@ -1210,7 +1208,7 @@ void paint_route_row(int vi)
         set_text(val, on ? buf : "off");
         const lv_color_t ink = on ? out_color(o) : kDim;
         if (!lv_color_eq(lv_obj_get_style_text_color(val, LV_PART_MAIN), ink)) lv_obj_set_style_text_color(val, ink, 0);
-        lv_obj_set_style_border_width(cell, CP_S(vi == s_focus && o == s_rcol ? 2 : 0), 0);
+        crosspad_gui::nav_set_picked(cell, vi == s_focus && o == s_rcol);
         n += on;
     }
     char buf[12];
@@ -1225,7 +1223,7 @@ void paint_preset_row(int vi)
     if (!box) return;
     const bool sel = vi == s_psel;
     lv_obj_set_style_bg_color(box, sel ? kRowBg : kWell, 0);
-    lv_obj_set_style_border_width(box, CP_S(sel ? 2 : 0), 0);
+    crosspad_gui::nav_set_picked(box, sel);
     if (vi == s_loaded) lv_obj_remove_flag(s_rowTag[vi], LV_OBJ_FLAG_HIDDEN);
     else                lv_obj_add_flag(s_rowTag[vi], LV_OBJ_FLAG_HIDDEN);
 }
@@ -1561,9 +1559,7 @@ void enc_add(lv_obj_t* o, void* focusUd = nullptr, bool framed = false)
 {
     if (!s_encGroup || !o) return;
     lv_group_add_obj(s_encGroup, o);
-    lv_obj_set_style_outline_color(o, kFocus, LV_STATE_FOCUS_KEY);
-    lv_obj_set_style_outline_width(o, CP_S(2), LV_STATE_FOCUS_KEY);
-    lv_obj_set_style_outline_pad(o, CP_S(1), LV_STATE_FOCUS_KEY);
+    crosspad_gui::nav_focus_ring(o, kFocus);
     if (framed) lv_obj_add_event_cb(o, focus_cb, LV_EVENT_FOCUSED, focusUd);
 }
 
@@ -1574,7 +1570,6 @@ lv_obj_t* row_base(int vi, int32_t h, int32_t step, lv_color_t stripe, const cha
 {
     lv_obj_t* b = plain(s_list, 0, vi * step, s_rowW, h, 6, kRowBg);
     lv_obj_set_style_clip_corner(b, true, 0);
-    lv_obj_set_style_border_color(b, kAccent, 0);
     plain(b, 0, 0, 4, h, 0, stripe);
     lv_obj_t* n = text(b, &lv_font_montserrat_14, kText, 10, 4, name);
     lv_obj_set_width(n, CP_S(kRouteNameW - 12));
@@ -1602,7 +1597,6 @@ void build_fader_row(int vi, Row& r)
 {
     lv_obj_t* b = plain(s_list, vi * s_stripStep, 0, s_stripW, s_listH, 6, kRowBg);
     lv_obj_set_style_clip_corner(b, true, 0);
-    lv_obj_set_style_border_color(b, kAccent, 0);
     plain(b, 0, 0, s_stripW, 3, 0, row_color(r));
     s_visRow[vi] = b;
     r.box = b;
@@ -1674,7 +1668,6 @@ void build_route_row(int vi, uint8_t ch)
     const int32_t w = (s_rowW - kRouteNameW - 4 - (n - 1) * 4) / (n ? n : 1);
     for (int o = 0; o < n; ++o) {
         lv_obj_t* cell = plain(b, kRouteNameW + o * (w + 4), 3, w, kRouteH - 6, 4, kWell);
-        lv_obj_set_style_border_color(cell, out_color((uint8_t)o), 0);
         text(cell, &lv_font_montserrat_10, kDim, 5, 1, "off");
         void* ud = (void*)(uintptr_t)(vi | (o << 8));
         lv_obj_t* s = make_slider(cell, 0, 100, out_color((uint8_t)o), route_cb, ud);
@@ -1709,7 +1702,6 @@ void build_preset_row(int vi)
 {
     const auto& i = crosspad::getMixerPresets().info(vi);
     lv_obj_t* b = plain(s_list, 0, vi * kRowStep, s_rowW, kRowH, 6, kWell);
-    lv_obj_set_style_border_color(b, kTeal, 0);
     lv_obj_add_flag(b, LV_OBJ_FLAG_CLICKABLE);
     lv_obj_add_event_cb(b, preset_row_cb, LV_EVENT_SHORT_CLICKED, (void*)(intptr_t)vi);
     enc_add(b, (void*)(intptr_t)vi, true);
