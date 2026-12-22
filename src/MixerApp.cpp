@@ -38,6 +38,7 @@
 
 #include "crosspad-mixer/MixerApp.hpp"
 #include "crosspad-gui/design/cp_scale.h"
+#include "crosspad-gui/components/nav_group.h"
 #include "crosspad-mixer/AudioMixerEngine.hpp"
 #include "crosspad-mixer/MixerPresets.hpp"
 #include "crosspad-mixer/OutputLimitTick.hpp"
@@ -61,13 +62,6 @@
 #include <cmath>
 #include <cstdio>
 #include <cstring>
-
-#ifdef ESP_PLATFORM
-extern "C" {
-  extern lv_indev_t* indev_encoderTop;
-}
-#define MIXER_USE_ENCODER 1
-#endif
 
 namespace {
 
@@ -223,11 +217,8 @@ constexpr int kMaxSrcChoices = 4;    // sockets sharing one converter; CrossPad 
 #endif
 
 
-#ifdef MIXER_USE_ENCODER
 lv_group_t* s_encGroup = nullptr;
-lv_group_t* s_prevEncGroup = nullptr;
 lv_group_t* s_detailGroup = nullptr;
-#endif
 
 crosspad::IInputGain* gains() { return crosspad::getPlatformServices().inputGain; }
 crosspad::IInputPairs* input_pairs() { return crosspad::getPlatformServices().inputPairs; }
@@ -587,11 +578,7 @@ void eq_flat_cb(lv_event_t*)
 void close_detail()
 {
     if (!s_detail) return;
-#ifdef MIXER_USE_ENCODER
-    if (indev_encoderTop && s_encGroup) lv_indev_set_group(indev_encoderTop, s_encGroup);
-    lv_group_delete_deferred(s_detailGroup);      // Done's click is still being read
-    s_detailGroup = nullptr;
-#endif
+    crosspad_gui::nav_group_close(s_detailGroup);
     lv_obj_delete_async(s_detail);
     s_detail = s_dGain = s_dGainLabel = s_dPan = s_dPanLabel = nullptr;
     for (auto& o : s_dEq) o = nullptr;
@@ -621,9 +608,7 @@ lv_obj_t* detail_slider(int32_t min, int32_t max, int32_t v, lv_color_t fill, lv
     lv_obj_t* s = make_slider(s_detail, min, max, fill, cb, ud);
     lv_obj_set_width(s, LV_PCT(94));
     lv_slider_set_value(s, v, LV_ANIM_OFF);
-#ifdef MIXER_USE_ENCODER
     if (s_detailGroup) lv_group_add_obj(s_detailGroup, s);
-#endif
     return s;
 }
 
@@ -651,10 +636,7 @@ void open_detail(int idx)
     lv_obj_set_flex_flow(s_detail, LV_FLEX_FLOW_COLUMN);
     lv_obj_set_flex_align(s_detail, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
     lv_obj_add_flag(s_detail, LV_OBJ_FLAG_SCROLLABLE);
-#ifdef MIXER_USE_ENCODER
-    s_detailGroup = lv_group_create();
-    if (indev_encoderTop) lv_indev_set_group(indev_encoderTop, s_detailGroup);
-#endif
+    s_detailGroup = crosspad_gui::nav_group_open();
 
     lv_obj_t* title = lv_label_create(s_detail);
     lv_obj_set_style_text_font(title, &lv_font_montserrat_18, 0);
@@ -683,13 +665,11 @@ void open_detail(int idx)
                                      [](lv_event_t*) { close_detail(); }, nullptr);
         lv_obj_set_style_bg_color(done, kAccent, 0);
         lv_obj_set_style_text_color(lv_obj_get_child(done, 0), kInk, 0);
-#ifdef MIXER_USE_ENCODER
         if (s_detailGroup) {
             lv_group_add_obj(s_detailGroup, flat);
             lv_group_add_obj(s_detailGroup, done);
             lv_group_focus_obj(s_dEq[0]);
         }
-#endif
         detail_labels();
         return;
     }
@@ -722,9 +702,7 @@ void open_detail(int idx)
                 lv_obj_set_style_bg_color(b, kAccent, 0);
                 lv_obj_set_style_text_color(lv_obj_get_child(b, 0), kInk, 0);
             }
-#ifdef MIXER_USE_ENCODER
             if (s_detailGroup) lv_group_add_obj(s_detailGroup, b);
-#endif
             s_dSrc[i] = b;
         }
     }
@@ -754,9 +732,7 @@ void open_detail(int idx)
                 detail_labels();
             }, (void*)(intptr_t)k);
             lv_obj_set_flex_grow(b, 1);
-#ifdef MIXER_USE_ENCODER
             if (s_detailGroup) lv_group_add_obj(s_detailGroup, b);
-#endif
             s_dMon[k] = b;
             s_dMonMask[k++] = mask;
         };
@@ -795,9 +771,7 @@ void open_detail(int idx)
                 detail_labels();
             }, (void*)(intptr_t)i);
             lv_obj_set_flex_grow(b, 1);
-#ifdef MIXER_USE_ENCODER
             if (s_detailGroup) lv_group_add_obj(s_detailGroup, b);
-#endif
             s_dScRole[i] = b;
         }
         const AudioMixerEngine::SidechainParams sc = m.getSidechain();
@@ -811,12 +785,10 @@ void open_detail(int idx)
     lv_obj_t* done = make_button(s_detail, 120, 28, LV_SYMBOL_OK " Done", [](lv_event_t*) { close_detail(); }, nullptr);
     lv_obj_set_style_bg_color(done, kAccent, 0);
     lv_obj_set_style_text_color(lv_obj_get_child(done, 0), kInk, 0);
-#ifdef MIXER_USE_ENCODER
     if (s_detailGroup) {
         lv_group_add_obj(s_detailGroup, done);
         lv_group_focus_obj(s_dGain ? s_dGain : s_dPan);
     }
-#endif
     detail_labels();
 }
 
@@ -847,9 +819,7 @@ void name_cb_idx(int idx)
 lv_obj_t* s_nameOv = nullptr;          // the name window a SAVE opens
 lv_obj_t* s_nameText = nullptr;
 int       s_nameSlot = -1;
-#ifdef MIXER_USE_ENCODER
 lv_group_t* s_nameGroup = nullptr;
-#endif
 
 void build_section();
 
@@ -863,11 +833,7 @@ void preset_toast(const char* fmt, const std::string& name)
 void close_name()
 {
     if (!s_nameOv) return;
-#ifdef MIXER_USE_ENCODER
-    if (indev_encoderTop && s_encGroup) lv_indev_set_group(indev_encoderTop, s_encGroup);
-    lv_group_delete_deferred(s_nameGroup);       // the keyboard's key is still being read
-    s_nameGroup = nullptr;
-#endif
+    crosspad_gui::nav_group_close(s_nameGroup);
     lv_obj_delete_async(s_nameOv);
     s_nameOv = s_nameText = nullptr;
     s_nameSlot = -1;
@@ -915,13 +881,10 @@ void open_name(int slot)
     lv_keyboard_set_textarea(kb, s_nameText);
     lv_obj_add_event_cb(kb, name_done_cb, LV_EVENT_READY, nullptr);
     lv_obj_add_event_cb(kb, name_done_cb, LV_EVENT_CANCEL, nullptr);
-#ifdef MIXER_USE_ENCODER
-    s_nameGroup = lv_group_create();
+    s_nameGroup = crosspad_gui::nav_group_open();
     lv_group_add_obj(s_nameGroup, kb);
-    if (indev_encoderTop) lv_indev_set_group(indev_encoderTop, s_nameGroup);
     lv_group_focus_obj(kb);
     lv_group_set_editing(s_nameGroup, true);
-#endif
 }
 
 bool back_handler(lv_obj_t*)
@@ -1186,9 +1149,7 @@ void paint_fader_row(int vi)
     lv_obj_set_style_bg_color(r.fill, dimmed ? kDim : row_color(r), 0);
     /* The knob lights while a finger or the encoder has hold of it. */
     bool held = lv_obj_has_state(r.zone, LV_STATE_PRESSED);
-#ifdef MIXER_USE_ENCODER
     held = held || (s_encGroup && lv_group_get_editing(s_encGroup) && lv_group_get_focused(s_encGroup) == r.zone);
-#endif
     const lv_color_t knob = held ? kAccent : kKnob;
     if (!lv_color_eq(lv_obj_get_style_bg_color(r.knob, LV_PART_MAIN), knob)) lv_obj_set_style_bg_color(r.knob, knob, 0);
     for (lv_obj_t* o : {r.meter, r.meterWell, r.peakMark}) {
@@ -1598,16 +1559,12 @@ void focus_cb(lv_event_t* e)
 /// section left to right and top to bottom, the soft keys.
 void enc_add(lv_obj_t* o, void* focusUd = nullptr, bool framed = false)
 {
-#ifdef MIXER_USE_ENCODER
     if (!s_encGroup || !o) return;
     lv_group_add_obj(s_encGroup, o);
     lv_obj_set_style_outline_color(o, kFocus, LV_STATE_FOCUS_KEY);
     lv_obj_set_style_outline_width(o, CP_S(2), LV_STATE_FOCUS_KEY);
     lv_obj_set_style_outline_pad(o, CP_S(1), LV_STATE_FOCUS_KEY);
     if (framed) lv_obj_add_event_cb(o, focus_cb, LV_EVENT_FOCUSED, focusUd);
-#else
-    (void)o; (void)focusUd; (void)framed;
-#endif
 }
 
 // ── building a section ─────────────────────────────────────────────────────
@@ -1771,13 +1728,11 @@ void build_preset_row(int vi)
 
 void build_section()
 {
-#ifdef MIXER_USE_ENCODER
     /* The ring is rebuilt with the section: the tabs, the section, the keys. */
     if (s_encGroup) {
         lv_group_remove_all_objs(s_encGroup);
         lv_group_set_editing(s_encGroup, false);
     }
-#endif
     for (lv_obj_t* t : s_tabs) enc_add(t);
     for (auto& r : s_rows) {
         r.box = r.name = r.sub = r.zone = r.well = r.fill = r.center = r.meter = r.meterWell = r.peakMark = r.knob =
@@ -1835,9 +1790,7 @@ void build_section()
     }
     if (s_focus >= s_nvis) s_focus = 0;
     for (lv_obj_t* k : s_keys) enc_add(k);
-#ifdef MIXER_USE_ENCODER
     if (s_encGroup) lv_group_focus_obj(s_tabs[s_page]);
-#endif
     paint_all();
     if (s_nvis && s_visRow[s_focus]) lv_obj_scroll_to_view(s_visRow[s_focus], LV_ANIM_OFF);
 }
@@ -1968,13 +1921,10 @@ lv_obj_t* Mixer_create(lv_obj_t* parent, App* app)
         if (!hw) add_row(true, o, kOut, -1, -1);
     }
 
-#ifdef MIXER_USE_ENCODER
     /* The encoder walks everything on the desk, as everywhere: a turn moves
      * the focus, a click presses a key or takes a fader or a send into
      * editing, where a turn moves it and a click lets go. */
-    if (indev_encoderTop) s_prevEncGroup = lv_indev_get_group(indev_encoderTop);
-    if (!s_encGroup) s_encGroup = lv_group_create();
-#endif
+    s_encGroup = crosspad_gui::nav_group_open();
     s_page = kSources;
     s_focus = 0;
     s_psel = 0;
@@ -1982,25 +1932,13 @@ lv_obj_t* Mixer_create(lv_obj_t* parent, App* app)
     build_section();
     s_timer = lv_timer_create(tick_cb, kTickMs, nullptr);
 
-#ifdef MIXER_USE_ENCODER
-    if (indev_encoderTop) lv_indev_set_group(indev_encoderTop, s_encGroup);
-#endif
-
     if (app) {
         app->setOnBack(back_handler);
         app->setOnShow([](lv_obj_t*) {
             if (s_timer) lv_timer_resume(s_timer);
-#ifdef MIXER_USE_ENCODER
-            if (indev_encoderTop) {
-                lv_indev_set_group(indev_encoderTop, s_nameGroup ? s_nameGroup : (s_detailGroup ? s_detailGroup : s_encGroup));
-            }
-#endif
         });
         app->setOnHide([](lv_obj_t*) {
             if (s_timer) lv_timer_pause(s_timer);
-#ifdef MIXER_USE_ENCODER
-            if (indev_encoderTop && s_prevEncGroup) lv_indev_restore_group(indev_encoderTop, s_prevEncGroup);
-#endif
         });
     }
     return s_root;
@@ -2015,10 +1953,8 @@ void Mixer_destroy(lv_obj_t* app_obj)
     /* The desk as it is left is the desk the next boot starts with. */
     getMixerEngine().notifyStateChanged();
 
-#ifdef MIXER_USE_ENCODER
-    if (s_detailGroup) { lv_group_delete(s_detailGroup); s_detailGroup = nullptr; }
-    if (s_nameGroup) { lv_group_delete(s_nameGroup); s_nameGroup = nullptr; }
-#endif
+    crosspad_gui::nav_group_close(s_nameGroup);
+    crosspad_gui::nav_group_close(s_detailGroup);
     s_nameOv = s_nameText = nullptr;
     s_nameSlot = -1;
     s_detail = s_dGain = s_dGainLabel = s_dPan = s_dPanLabel = nullptr;
@@ -2038,14 +1974,7 @@ void Mixer_destroy(lv_obj_t* app_obj)
     s_rowCount = s_sourceCount = s_nvis = 0;
     s_root = s_list = s_head = s_fade = nullptr;
 
-#ifdef MIXER_USE_ENCODER
-    if (indev_encoderTop && s_prevEncGroup) lv_indev_restore_group(indev_encoderTop, s_prevEncGroup);
-    if (s_encGroup) {
-        lv_group_delete(s_encGroup);
-        s_encGroup = nullptr;
-    }
-    s_prevEncGroup = nullptr;
-#endif
+    crosspad_gui::nav_group_close(s_encGroup);
 
     if (app_obj) lv_obj_delete_async(app_obj);
 }
