@@ -1317,13 +1317,10 @@ void zone_cb(lv_event_t* e)
         paint_row(vi);
         return;
     }
-    lv_point_t p;
-    lv_indev_get_point(lv_indev_active(), &p);
-    lv_area_t a;
-    lv_obj_get_coords(r.zone, &a);
+    const lv_point_t p = cp_touch_in(r.zone);
     const bool pan = s_fpage[s_page] == 1 && has_pan(r);
     /* The level runs up the strip, the pan across it. */
-    float k = pan ? (float)(p.x - a.x1 - kPanX) / (float)s_panW : (float)(a.y1 + s_zoneH - p.y) / (float)s_zoneH;
+    float k = pan ? (float)(p.x - kPanX) / (float)s_panW : (float)(s_zoneH - p.y) / (float)s_zoneH;
     k = k < 0.0f ? 0.0f : (k > 1.0f ? 1.0f : k);
     if (pan) {
         float v = k * 2.0f - 1.0f;
