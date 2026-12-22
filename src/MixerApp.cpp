@@ -38,6 +38,7 @@
 
 #include "crosspad-mixer/MixerApp.hpp"
 #include "crosspad-gui/design/cp_scale.h"
+#include "crosspad-gui/design/cp_style.h"
 #include "crosspad-mixer/AudioMixerEngine.hpp"
 #include "crosspad-mixer/MixerPresets.hpp"
 #include "crosspad-mixer/OutputLimitTick.hpp"
@@ -244,8 +245,7 @@ bool connected(uint8_t ch)
 /// A row as bright as its channel is live.
 void dim(lv_obj_t* o, bool off)
 {
-    const lv_opa_t opa = off ? LV_OPA_40 : LV_OPA_COVER;
-    if (o && lv_obj_get_style_opa(o, LV_PART_MAIN) != opa) lv_obj_set_style_opa(o, opa, 0);
+    if (o) cp_style_num(o, LV_STYLE_OPA, off ? LV_OPA_40 : LV_OPA_COVER);
 }
 
 /// The input-gain index feeding mixer channel @p ch, or -1.
@@ -313,7 +313,7 @@ void short_output_name(char* buf, size_t n, uint8_t o)
 
 void set_text(lv_obj_t* l, const char* t)
 {
-    if (l && std::strcmp(lv_label_get_text(l), t) != 0) lv_label_set_text(l, t);
+    if (l) cp_label_text(l, t);
 }
 
 void db_text(char* buf, size_t n, float gain)
@@ -372,11 +372,8 @@ lv_obj_t* make_button(lv_obj_t* parent, int32_t w, int32_t h, const char* text, 
 void paint(lv_obj_t* b, bool on, lv_color_t onColor)
 {
     if (!b) return;
-    const lv_color_t bg = on ? onColor : kTrack;
-    if (!lv_color_eq(lv_obj_get_style_bg_color(b, LV_PART_MAIN), bg)) lv_obj_set_style_bg_color(b, bg, 0);
-    lv_obj_t* l = lv_obj_get_child(b, 0);
-    const lv_color_t ink = on ? kInk : kText;
-    if (l && !lv_color_eq(lv_obj_get_style_text_color(l, LV_PART_MAIN), ink)) lv_obj_set_style_text_color(l, ink, 0);
+    cp_style_color(b, LV_STYLE_BG_COLOR, on ? onColor : kTrack);
+    if (lv_obj_t* l = lv_obj_get_child(b, 0)) cp_style_color(l, LV_STYLE_TEXT_COLOR, on ? kInk : kText);
 }
 
 /// A horizontal slider with a knob a finger can take: the track thin, the
@@ -1105,11 +1102,8 @@ lv_obj_t* key(lv_obj_t* p, int32_t x, int32_t y, int32_t w, int32_t h, const cha
 void key_on(lv_obj_t* b, bool on, lv_color_t onCol, lv_color_t off = kText)
 {
     if (!b) return;
-    const lv_color_t bg = on ? onCol : kRowBg;
-    if (!lv_color_eq(lv_obj_get_style_bg_color(b, LV_PART_MAIN), bg)) lv_obj_set_style_bg_color(b, bg, 0);
-    lv_obj_t* l = lv_obj_get_child(b, 0);
-    const lv_color_t ink = on ? kInk : off;
-    if (l && !lv_color_eq(lv_obj_get_style_text_color(l, LV_PART_MAIN), ink)) lv_obj_set_style_text_color(l, ink, 0);
+    cp_style_color(b, LV_STYLE_BG_COLOR, on ? onCol : kRowBg);
+    if (lv_obj_t* l = lv_obj_get_child(b, 0)) cp_style_color(l, LV_STYLE_TEXT_COLOR, on ? kInk : off);
 }
 
 lv_color_t row_color(const Row& r)
@@ -1154,8 +1148,8 @@ void paint_fader_row(int vi)
         muted = m.isChannelMuted(r.id);
         dimmed = muted || (m.isAnySoloed() && !m.isChannelSoloed(r.id));
     }
-    lv_obj_set_style_border_width(r.box, CP_S(vi == s_focus ? 2 : 0), 0);
-    lv_obj_set_style_text_color(r.name, dimmed ? kDim : kText, 0);
+    cp_style_num(r.box, LV_STYLE_BORDER_WIDTH, CP_S(vi == s_focus ? 2 : 0));
+    cp_style_color(r.name, LV_STYLE_TEXT_COLOR, dimmed ? kDim : kText);
 
     char buf[24];
     if (pan) {
@@ -1183,14 +1177,13 @@ void paint_fader_row(int vi)
         level_text(r, buf, sizeof(buf));
         set_text(r.val, buf);
     }
-    lv_obj_set_style_bg_color(r.fill, dimmed ? kDim : row_color(r), 0);
+    cp_style_color(r.fill, LV_STYLE_BG_COLOR, dimmed ? kDim : row_color(r));
     /* The knob lights while a finger or the encoder has hold of it. */
     bool held = lv_obj_has_state(r.zone, LV_STATE_PRESSED);
 #ifdef MIXER_USE_ENCODER
     held = held || (s_encGroup && lv_group_get_editing(s_encGroup) && lv_group_get_focused(s_encGroup) == r.zone);
 #endif
-    const lv_color_t knob = held ? kAccent : kKnob;
-    if (!lv_color_eq(lv_obj_get_style_bg_color(r.knob, LV_PART_MAIN), knob)) lv_obj_set_style_bg_color(r.knob, knob, 0);
+    cp_style_color(r.knob, LV_STYLE_BG_COLOR, held ? kAccent : kKnob);
     for (lv_obj_t* o : {r.meter, r.meterWell, r.peakMark}) {
         if (meter) lv_obj_remove_flag(o, LV_OBJ_FLAG_HIDDEN);
         else       lv_obj_add_flag(o, LV_OBJ_FLAG_HIDDEN);
@@ -1247,9 +1240,8 @@ void paint_route_row(int vi)
         char buf[16], db[12];
         if (on) { db_text(db, sizeof(db), vol); std::snprintf(buf, sizeof(buf), "%s dB", db); }
         set_text(val, on ? buf : "off");
-        const lv_color_t ink = on ? out_color(o) : kDim;
-        if (!lv_color_eq(lv_obj_get_style_text_color(val, LV_PART_MAIN), ink)) lv_obj_set_style_text_color(val, ink, 0);
-        lv_obj_set_style_border_width(cell, CP_S(vi == s_focus && o == s_rcol ? 2 : 0), 0);
+        cp_style_color(val, LV_STYLE_TEXT_COLOR, on ? out_color(o) : kDim);
+        cp_style_num(cell, LV_STYLE_BORDER_WIDTH, CP_S(vi == s_focus && o == s_rcol ? 2 : 0));
         n += on;
     }
     char buf[12];
