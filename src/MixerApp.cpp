@@ -44,6 +44,7 @@
 #include "crosspad-mixer/AudioMixerEngine.hpp"
 #include "crosspad-mixer/MixerPresets.hpp"
 #include "crosspad-mixer/OutputLimitTick.hpp"
+#include "MixerFeed.hpp"
 
 #if __has_include("pc_stubs/PcApp.hpp")
   #include "pc_stubs/PcApp.hpp"
@@ -57,6 +58,8 @@
 #include "crosspad/platform/PlatformServices.hpp"
 #include "crosspad/audio/IOutputLevels.hpp"
 #include "crosspad-gui/components/ui_toast.h"
+#include "crosspad-gui/twin/app_feed.h"
+#include "crosspad-gui/twin/place.h"
 #include "crosspad-gui/widgets/gui_helpers.h"
 
 #include "lvgl.h"
@@ -65,10 +68,11 @@
 #include <cmath>
 #include <cstdio>
 #include <cstring>
+#include <string>
 
 namespace {
 
-constexpr int      kMaxRows    = kMixerMaxChannels + kMixerMaxOutputs;
+constexpr int      kMaxRows    = mixer_feed::kRows;
 constexpr uint32_t kTickMs     = 50;
 
 const lv_color_t kBg      = lv_color_hex(0x16181B);
@@ -137,7 +141,7 @@ const char* output_role(const char* name)
 /// ("Phones 1/2", "Line out 3/4"), or its own name ("USB").
 void out_label(char* buf, size_t n, uint8_t o)
 {
-    const char* name = getMixerEngine().getOutputName(o);
+    const char* name = shownMixerEngine().getOutputName(o);
     const char* role = output_role(name);
     if (std::strcmp(role, "master") == 0) { std::snprintf(buf, n, "%s", name); return; }
     const char* sp = std::strrchr(name, ' ');
@@ -147,7 +151,7 @@ void out_label(char* buf, size_t n, uint8_t o)
 /// Each output's colour, the same on ROUTE's columns and on its OUT strip.
 lv_color_t out_color(uint8_t o)
 {
-    const char* role = output_role(getMixerEngine().getOutputName(o));
+    const char* role = output_role(shownMixerEngine().getOutputName(o));
     if (std::strcmp(role, "phones") == 0) return lv_color_hex(0x4FE0B0);
     if (std::strcmp(role, "line out") == 0) return lv_color_hex(0x4FC3F7);
     return lv_color_hex(0xFFC857);
@@ -232,7 +236,7 @@ crosspad::IOutputLevels* output_levels() { return crosspad::getPlatformServices(
 bool connected(uint8_t ch)
 {
     auto* p = input_pairs();
-    return !p || p->isConnected(getMixerEngine().getChannelName(ch));
+    return !p || p->isConnected(shownMixerEngine().getChannelName(ch));
 }
 
 /// A row as bright as its channel is live.
@@ -246,7 +250,7 @@ int gain_input_of(uint8_t ch)
 {
     auto* g = gains();
     if (!g) return -1;
-    const char* name = getMixerEngine().getChannelName(ch);
+    const char* name = shownMixerEngine().getChannelName(ch);
     for (int i = 0; i < g->inputs(); ++i) if (std::strcmp(g->channelName(i), name) == 0) return i;
     return -1;
 }
@@ -256,7 +260,7 @@ int gain_input_of(uint8_t ch)
 /// The heard outputs, in order; @return how many.
 int heard_outputs(uint8_t* out)
 {
-    auto& m = getMixerEngine();
+    auto& m = shownMixerEngine();
     int n = 0;
     for (uint8_t o = 0; o < m.numOutputs() && o < kMixerMaxOutputs; ++o) {
         if (m.isOutputHeard(o)) out[n++] = o;
@@ -267,11 +271,11 @@ int heard_outputs(uint8_t* out)
 /// Which heard outputs @p ch is sent to, bit i = the i-th heard output.
 uint32_t monitor_mask(uint8_t ch)
 {
-    if (getMixerEngine().isChannelMuted(ch)) return 0;
+    if (shownMixerEngine().isChannelMuted(ch)) return 0;
     uint8_t heard[kMixerMaxOutputs];
     const int n = heard_outputs(heard);
     uint32_t mask = 0;
-    for (int i = 0; i < n; ++i) if (getMixerEngine().isRouteEnabled(ch, heard[i])) mask |= 1u << i;
+    for (int i = 0; i < n; ++i) if (shownMixerEngine().isRouteEnabled(ch, heard[i])) mask |= 1u << i;
     return mask;
 }
 
@@ -279,7 +283,7 @@ uint32_t monitor_mask(uint8_t ch)
 /// that was dragged to nothing comes back at unity.
 void set_monitor(uint8_t ch, uint32_t mask)
 {
-    auto& m = getMixerEngine();
+    auto& m = shownMixerEngine();
     uint8_t heard[kMixerMaxOutputs];
     const int n = heard_outputs(heard);
     for (int i = 0; i < n; ++i) {
@@ -296,7 +300,7 @@ void set_monitor(uint8_t ch, uint32_t mask)
 /// "1/2"), short enough for the button.
 void short_output_name(char* buf, size_t n, uint8_t o)
 {
-    const char* name = getMixerEngine().getOutputName(o);
+    const char* name = shownMixerEngine().getOutputName(o);
     const char* sp = std::strrchr(name, ' ');
     std::snprintf(buf, n, "%.5s", sp ? sp + 1 : name);
 }
@@ -430,7 +434,7 @@ lv_obj_t* s_dScRelLabel = nullptr;
 
 int sc_role(uint8_t ch)
 {
-    auto& m = getMixerEngine();
+    auto& m = shownMixerEngine();
     return m.isSidechainKey(ch) ? 1 : m.isSidechainDuck(ch) ? 2 : 0;
 }
 
@@ -438,7 +442,7 @@ void detail_labels()
 {
     if (s_detailRow < 0 || !s_detail) return;
     const Row& r = s_rows[s_detailRow];
-    auto& m = getMixerEngine();
+    auto& m = shownMixerEngine();
     char buf[48];
     if (r.output) {
         /* "Low   +3 dB", and the shape under the name of the band. */
@@ -496,7 +500,7 @@ void detail_labels()
 
 void sc_param_cb(lv_event_t* e)
 {
-    auto& m = getMixerEngine();
+    auto& m = shownMixerEngine();
     AudioMixerEngine::SidechainParams sc = m.getSidechain();
     /* Only the slider that moved: reading all three back rounded a saved
      * threshold or depth to whole dB, and clamped a release to the slider. */
@@ -519,7 +523,7 @@ void gain_cb(lv_event_t*)
 void dpan_cb(lv_event_t*)
 {
     if (s_detailRow < 0) return;
-    getMixerEngine().setChannelPan(s_rows[s_detailRow].id, (float)lv_slider_get_value(s_dPan) / 50.0f);
+    shownMixerEngine().setChannelPan(s_rows[s_detailRow].id, (float)lv_slider_get_value(s_dPan) / 50.0f);
     detail_labels();
 }
 
@@ -527,7 +531,7 @@ void dpan_cb(lv_event_t*)
 /// enabled at nothing, so "off" means no signal and no work.
 void set_send(uint8_t ch, int o, int32_t v)
 {
-    auto& m = getMixerEngine();
+    auto& m = shownMixerEngine();
     m.setRouteEnabled(ch, o, v > 0);
     if (v > 0) m.setRouteVolume(ch, o, (float)v / 100.0f);
 }
@@ -545,7 +549,7 @@ void eq_band_cb(lv_event_t* e)
 {
     const int b = (int)(intptr_t)lv_event_get_user_data(e);
     if (s_detailRow < 0 || b < 0 || b >= kToneBands || !s_dEq[b]) return;
-    auto& m = getMixerEngine();
+    auto& m = shownMixerEngine();
     const uint8_t out = s_rows[s_detailRow].id;
     crosspad::EqSettings eq = m.getOutputEq(out);
     crosspad::EqBand& band = eq.band[b];
@@ -561,7 +565,7 @@ void eq_band_cb(lv_event_t* e)
 void eq_flat_cb(lv_event_t*)
 {
     if (s_detailRow < 0) return;
-    auto& m = getMixerEngine();
+    auto& m = shownMixerEngine();
     const uint8_t out = s_rows[s_detailRow].id;
     crosspad::EqSettings eq = m.getOutputEq(out);
     for (int b = 0; b < kToneBands; ++b) {
@@ -616,7 +620,7 @@ void open_detail(int idx)
      * EQ (the ones a board plays through). */
     if (s_rows[idx].output && s_rows[idx].id >= kMixerEqOutputs) return;
     const Row& r = s_rows[idx];
-    auto& m = getMixerEngine();
+    auto& m = shownMixerEngine();
     const Look* look = look_for(m.getChannelName(r.id));
     const lv_color_t color = look ? lv_color_hex(look->color) : kAccent;
     s_detailRow = idx;
@@ -761,7 +765,7 @@ void open_detail(int idx)
             lv_obj_t* b = make_button(seg, 10, 28, kRoleNames[i], [](lv_event_t* e) {
                 const int k = (int)(intptr_t)lv_event_get_user_data(e);
                 if (s_detailRow < 0) return;
-                auto& eng = getMixerEngine();
+                auto& eng = shownMixerEngine();
                 const uint8_t ch = s_rows[s_detailRow].id;
                 eng.setSidechainKey(ch, k == 1);
                 eng.setSidechainDuck(ch, k == 2);
@@ -989,7 +993,7 @@ bool socket_idle(const Row& r) { return r.src >= 0 && live_src_of(r.id) != r.src
 /// The row's level, 0..1 along the zone.
 float row_level(const Row& r)
 {
-    auto& m = getMixerEngine();
+    auto& m = shownMixerEngine();
     if (r.level >= 0) return (float)output_levels()->level(r.level) / 100.0f;
     if (r.output) return gain_to_pos(m.getOutputVolume(r.id));
     return gain_to_pos(m.getChannelVolume(r.id));
@@ -998,7 +1002,7 @@ float row_level(const Row& r)
 void set_row_level(const Row& r, float k)
 {
     k = k < 0.0f ? 0.0f : (k > 1.0f ? 1.0f : k);
-    auto& m = getMixerEngine();
+    auto& m = shownMixerEngine();
     if (r.level >= 0) { output_levels()->setLevel(r.level, (int)lroundf(k * 100.0f)); return; }
     if (r.output) { m.setOutputVolume(r.id, pos_to_gain(k)); return; }
     m.setChannelVolume(r.id, pos_to_gain(k));
@@ -1007,7 +1011,7 @@ void set_row_level(const Row& r, float k)
 /// "+0.0 dB", "80" -- what the level reads under the zone.
 void level_text(const Row& r, char* buf, size_t n)
 {
-    auto& m = getMixerEngine();
+    auto& m = shownMixerEngine();
     char db[12];
     if (r.level >= 0) { std::snprintf(buf, n, "%d", output_levels()->level(r.level)); return; }
     if (r.output) { db_text(db, sizeof(db), m.getOutputVolume(r.id)); std::snprintf(buf, n, "%s dB", db); return; }
@@ -1073,13 +1077,13 @@ lv_color_t row_color(const Row& r)
 {
     if (r.page == kIn) return kSky;
     if (r.output) return out_color(r.id);
-    const Look* look = look_for(getMixerEngine().getChannelName(r.id));
+    const Look* look = look_for(shownMixerEngine().getChannelName(r.id));
     return look ? lv_color_hex(look->color) : kText;
 }
 
 const char* row_name(const Row& r)
 {
-    auto& m = getMixerEngine();
+    auto& m = shownMixerEngine();
     if (r.level >= 0) return output_levels()->name(r.level);
     if (r.output) return m.getOutputName(r.id);
     if (r.src >= 0) return gains()->sourceName(gain_input_of(r.id), r.src);
@@ -1100,7 +1104,7 @@ void paint_fader_row(int vi)
 {
     Row& r = s_rows[s_vis[vi]];
     if (!r.box) return;
-    auto& m = getMixerEngine();
+    auto& m = shownMixerEngine();
     const bool pan = s_fpage[s_page] == 1 && has_pan(r);
     const bool meter = !pan;            // beside the track, on every level page
     const bool idle = socket_idle(r) || !connected(r.id);
@@ -1186,7 +1190,7 @@ void paint_route_row(int vi)
 {
     lv_obj_t* box = s_visRow[vi];
     if (!box) return;
-    auto& m = getMixerEngine();
+    auto& m = shownMixerEngine();
     const uint8_t ch = (uint8_t)s_vis[vi];
     int n = 0;
     for (uint8_t o = 0; o < m.numOutputs() && o < kMixerMaxOutputs; ++o) {
@@ -1327,7 +1331,7 @@ void zone_cb(lv_event_t* e)
     if (pan) {
         float v = k * 2.0f - 1.0f;
         if (fabsf(v) < 0.05f) v = 0.0f;
-        getMixerEngine().setChannelPan(r.id, v);
+        shownMixerEngine().setChannelPan(r.id, v);
     } else {
         if (fabsf(k - kUnityPos) < 0.03f && r.level < 0) k = kUnityPos;
         set_row_level(r, k);
@@ -1340,7 +1344,7 @@ void tog_cb(lv_event_t* e)
     const uint32_t d = (uint32_t)(uintptr_t)lv_event_get_user_data(e);
     const int vi = d & 0xFF, k = (int)(d >> 8);
     Row& r = s_rows[s_vis[vi]];
-    auto& m = getMixerEngine();
+    auto& m = shownMixerEngine();
     s_focus = vi;
     if (s_page == kIn) {
         if (k == 0) {
@@ -1390,7 +1394,7 @@ void route_cb(lv_event_t* e)
 void route_turn(int d)
 {
     if (s_focus >= s_nvis) return;
-    auto& m = getMixerEngine();
+    auto& m = shownMixerEngine();
     const uint8_t ch = (uint8_t)s_vis[s_focus];
     int32_t v = m.isRouteEnabled(ch, s_rcol) ? (int32_t)lroundf(m.getRouteVolume(ch, s_rcol) * 100.0f) : 0;
     v += d * 5;
@@ -1405,7 +1409,7 @@ void preset_row_cb(lv_event_t* e) { focus_row((int)(intptr_t)lv_event_get_user_d
 /// so what gathered meanwhile (and a light left half-way) is old news.
 void enter_page()
 {
-    discardOutputLimits(getMixerEngine());
+    discardOutputLimits(shownMixerEngine());
     for (int i = 0; i < s_rowCount; ++i) s_rows[i].limitLit = 0;
 }
 
@@ -1422,7 +1426,7 @@ void tab_cb(lv_event_t* e)
 /// unity, or the centre.
 void reset_row(const Row& r)
 {
-    auto& m = getMixerEngine();
+    auto& m = shownMixerEngine();
     if (s_fpage[s_page] == 1 && has_pan(r)) { m.setChannelPan(r.id, 0.0f); return; }
     if (r.level >= 0) return;                    // the hardware's level has no unity
     if (r.output) { m.setOutputVolume(r.id, 1.0f); return; }
@@ -1431,7 +1435,7 @@ void reset_row(const Row& r)
 
 void do_softkey(int k)
 {
-    auto& m = getMixerEngine();
+    auto& m = shownMixerEngine();
     switch (s_page) {
         case kIn:
         case kSources:
@@ -1508,8 +1512,8 @@ void zone_enc_cb(lv_event_t* e)
     const int d = (key == LV_KEY_RIGHT || key == LV_KEY_UP) ? 1 : (key == LV_KEY_LEFT || key == LV_KEY_DOWN) ? -1 : 0;
     if (!d || socket_idle(r) || !connected(r.id)) return;
     if (s_fpage[s_page] == 1 && has_pan(r)) {
-        float p = getMixerEngine().getChannelPan(r.id) + (float)d * 0.02f;
-        getMixerEngine().setChannelPan(r.id, p < -1.0f ? -1.0f : (p > 1.0f ? 1.0f : p));
+        float p = shownMixerEngine().getChannelPan(r.id) + (float)d * 0.02f;
+        shownMixerEngine().setChannelPan(r.id, p < -1.0f ? -1.0f : (p > 1.0f ? 1.0f : p));
     } else {
         const int gi = r.page == kIn && !r.output ? gain_input_of(r.id) : -1;
         const float step = r.level >= 0 ? 0.01f : (gi >= 0 ? gains()->stepDb() / gains()->maxDb() : 0.01f);
@@ -1650,7 +1654,7 @@ void build_fader_row(int vi, Row& r)
 
 void build_route_row(int vi, uint8_t ch)
 {
-    auto& m = getMixerEngine();
+    auto& m = shownMixerEngine();
     const Look* look = look_for(m.getChannelName(ch));
     const lv_color_t col = look && look->page == kIn ? kSky : (look ? lv_color_hex(look->color) : kText);
     lv_obj_t* b = row_base(vi, kRouteH, kRouteStep, col, look ? look->label : m.getChannelName(ch), nullptr,
@@ -1675,7 +1679,7 @@ void build_route_row(int vi, uint8_t ch)
 void build_route_head()
 {
     lv_obj_clean(s_head);
-    auto& m = getMixerEngine();
+    auto& m = shownMixerEngine();
     const int n = m.numOutputs() < kMixerMaxOutputs ? m.numOutputs() : kMixerMaxOutputs;
     const int32_t w = (s_rowW - kRouteNameW - 4 - (n - 1) * 4) / (n ? n : 1);
     text(s_head, &lv_font_montserrat_10, kDim, 10, 0, "SEND TO");
@@ -1754,7 +1758,7 @@ void build_section()
         /* The sources first, then the inputs. */
         for (Page want : {kSources, kIn}) {
             for (int i = 0; i < s_sourceCount && s_nvis < kVisMax; ++i) {
-                const Look* look = look_for(getMixerEngine().getChannelName(s_sources[i]));
+                const Look* look = look_for(shownMixerEngine().getChannelName(s_sources[i]));
                 if ((look ? look->page : kSources) != want) continue;
                 s_vis[s_nvis] = s_sources[i];
                 build_route_row(s_nvis, s_sources[i]);
@@ -1778,79 +1782,10 @@ void build_section()
     if (s_nvis && s_visRow[s_focus]) lv_obj_scroll_to_view(s_visRow[s_focus], LV_ANIM_OFF);
 }
 
-// ── the tick ───────────────────────────────────────────────────────────────
-
-/// Meters and the limiter's light, and every value from the engine: anything
-/// else that moves the mix (HIL, a loaded desk) shows up here.
-void tick_cb(lv_timer_t*)
+/// The rows of every page, from the channels and outputs there are.
+void collect_rows()
 {
-    auto& m = getMixerEngine();
-    if (fader_page(s_page)) {
-        /* One bus can be several rows (Speakers and Phones on Out 1/2): the
-         * limiter's reading is taken once per bus and lights all of them. */
-        OutputLimitTick limit(m);
-        for (int vi = 0; vi < s_nvis; ++vi) {
-            Row& r = s_rows[s_vis[vi]];
-            float l = 0.0f, rr = 0.0f;
-            if (r.output || r.level >= 0) {
-                m.getOutputLevel(r.id, l, rr);
-                if (limit(r.id) < 0.99f) r.limitLit = 20;   // a second at 50 ms
-                else if (r.limitLit) --r.limitLit;
-            } else if (!socket_idle(r)) {
-                m.getChannelLevel(r.id, l, rr);
-            }
-            const float peak = l > rr ? l : rr;
-            /* Fast up, slow down, the way a meter is read; the peak mark
-             * holds and falls slower. */
-            r.shown = peak > r.shown ? peak : r.shown * 0.82f;
-            r.peakHold = peak > r.peakHold ? peak : r.peakHold * 0.95f;
-            if (r.meter && !lv_obj_has_flag(r.meter, LV_OBJ_FLAG_HIDDEN)) {
-                const int32_t h = peak_to_meter(r.shown) * s_zoneH / 100;
-                lv_obj_set_pos(r.meter, CP_S(kMeterX), CP_S(s_zoneH - h));
-                lv_obj_set_height(r.meter, CP_S(h));
-                lv_obj_set_y(r.peakMark, CP_S(s_zoneH - peak_to_meter(r.peakHold) * s_zoneH / 100 - 1));
-            }
-            paint_fader_row(vi);
-        }
-    } else if (s_page == kRoute) {
-        for (int vi = 0; vi < s_nvis; ++vi) paint_route_row(vi);
-    }
-    if (s_detail) detail_labels();
-}
-
-} // namespace
-
-lv_obj_t* Mixer_create(lv_obj_t* parent, App* app)
-{
-    auto& m = getMixerEngine();
-
-    fit_area(parent);
-    s_root = lv_CreateEditableButton(parent);
-    lv_obj_remove_style_all(s_root);
-    lv_obj_set_size(s_root, LV_PCT(100), LV_PCT(100));
-    lv_obj_set_style_bg_color(s_root, kBg, 0);
-    lv_obj_set_style_bg_opa(s_root, LV_OPA_COVER, 0);
-    lv_obj_remove_flag(s_root, LV_OBJ_FLAG_SCROLLABLE);
-
-    for (int t = 0; t < kPages; ++t) {
-        s_tabs[t] = key(s_root, 4 + t * s_tabStep, kTabY, s_tabW, kTabH, kTabNames[t], tab_cb, (void*)(intptr_t)t);
-        lv_obj_set_style_text_font(lv_obj_get_child(s_tabs[t], 0),
-                                   std::strlen(kTabNames[t]) > 5 ? &lv_font_montserrat_10 : &lv_font_montserrat_14, 0);
-    }
-    s_list = lv_obj_create(s_root);
-    lv_obj_remove_style_all(s_list);
-    lv_obj_set_scrollbar_mode(s_list, LV_SCROLLBAR_MODE_OFF);
-    s_head = make_box(s_root);
-    lv_obj_set_pos(s_head, CP_S(4), CP_S(kListY));
-    lv_obj_set_size(s_head, CP_S(s_rowW), CP_S(kHeadH));
-    /* A fade along a list's bottom: rows scroll on under it. */
-    s_fade = plain(s_root, 0, kListY + s_listH - 14, 320, 14, 0, kBg);
-    lv_obj_set_style_bg_main_opa(s_fade, LV_OPA_TRANSP, 0);
-    lv_obj_set_style_bg_grad_color(s_fade, kBg, 0);
-    lv_obj_set_style_bg_grad_opa(s_fade, LV_OPA_COVER, 0);
-    lv_obj_set_style_bg_grad_dir(s_fade, LV_GRAD_DIR_VER, 0);
-    for (int k = 0; k < kKeys; ++k) s_keys[k] = key(s_root, 4, s_keyY, 100, kKeyH, "", softkey_cb, (void*)(intptr_t)k);
-
+    auto& m = shownMixerEngine();
     /* The channels in the order kLooks gives them -- the inputs, then the
      * Sampler first among the sources -- not the order they were added in;
      * one the table does not know goes last. */
@@ -1903,6 +1838,171 @@ lv_obj_t* Mixer_create(lv_obj_t* parent, App* app)
         }
         if (!hw) add_row(true, o, kOut, -1, -1);
     }
+}
+
+#ifndef ESP_PLATFORM
+// ── showing another CrossPad's desk ────────────────────────────────────────
+
+/// What the rows are made of: it moves when the CrossPad shown has other sockets or channels than this
+/// computer, which comes a moment after the app opens.
+std::string s_shape;
+std::string desk_shape()
+{
+    auto& m = shownMixerEngine();
+    std::string s;
+    for (uint8_t ch = 0; ch < m.maxChannels(); ++ch) if (m.isChannelActive(ch)) s += std::to_string(ch) + m.getChannelName(ch) + ';';
+    for (uint8_t o = 0; o < m.numOutputs(); ++o) s += std::string(m.getOutputName(o)) + (m.isOutputHeard(o) ? "h" : "") + (m.isOutputUnity(o) ? "u;" : ";");
+    if (auto* ol = output_levels()) for (int i = 0; i < ol->outputs(); ++i) s += std::string(ol->name(i)) + ol->mixerOutput(i) + ';';
+    if (auto* g = gains()) for (int i = 0; i < g->inputs(); ++i) s += std::string(g->channelName(i)) + std::to_string(g->sources(i)) + ';';
+    return s;
+}
+
+void rebuild()
+{
+    close_name();
+    close_detail();
+    for (auto& r : s_rows) r = Row{};
+    collect_rows();
+    s_shape = desk_shape();
+    s_focus = s_rcol = 0;
+    enter_page();
+    build_section();
+}
+
+/// Another desk came than the one here: its values are painted by the tick, but a window's sliders stand
+/// where they were made.
+void desk_changed()
+{
+    if (desk_shape() != s_shape) { rebuild(); return; }
+    const int row = s_detailRow;
+    if (row < 0) return;
+    close_detail();
+    open_detail(row);
+}
+#endif
+
+/// Where the Mixer is, for a computer that shows it (crosspad-gui twin/place.h).
+void place(crosspad_gui::Place& p)
+{
+    auto& pr = crosspad::getMixerPresets();
+    int page = s_page, focus = s_focus, col = s_rcol, slot = s_psel, loaded = s_loaded;
+    int detail = s_detailRow, naming = s_nameSlot;
+    bool undo = pr.canUndo(), pan[kPages];
+    std::string name = s_nameText ? lv_textarea_get_text(s_nameText) : "";
+    p.num(page, 0, kPages - 1);
+    for (int i = 0; i < kPages; ++i) { pan[i] = s_fpage[i] == 1; p.flag(pan[i]); }
+    p.num(focus, 0, kVisMax - 1);
+    p.num(col, 0, kMixerMaxOutputs - 1);
+    p.num(slot, 0, crosspad::MixerPresets::kSlots - 1);
+    p.num(loaded, -1, crosspad::MixerPresets::kSlots - 1);
+    p.num(detail, -1, kMaxRows - 1);
+    p.num(naming, -1, crosspad::MixerPresets::kSlots - 1);
+    p.flag(undo);
+    p.text(name, crosspad::MixerPresets::kMaxName);
+    if (!p.arrived()) return;
+    if (s_detailRow != detail) close_detail();
+    if (s_nameSlot != naming) close_name();
+    pr.setCanUndo(undo);
+    s_psel = slot;
+    s_loaded = loaded;
+    s_rcol = col;
+    for (int i = 0; i < kPages; ++i) s_fpage[i] = pan[i];
+    if (s_page != page) { s_page = (Page)page; enter_page(); build_section(); }
+    if (focus >= s_nvis || detail >= s_rowCount) return p.later();      // the CrossPad's desk is on its way
+    focus_row(focus, false);
+    if (detail >= 0 && !s_detail) open_detail(detail);
+    if (naming >= 0) {
+        if (!s_nameOv) open_name(naming);
+        lv_textarea_set_text(s_nameText, name.c_str());
+    }
+}
+
+// ── the tick ───────────────────────────────────────────────────────────────
+
+/// Meters and the limiter's light, and every value from the engine: anything
+/// else that moves the mix (HIL, a loaded desk) shows up here.
+void tick_cb(lv_timer_t*)
+{
+#ifndef ESP_PLATFORM
+    if (crosspad_gui::app_feed::following() && desk_shape() != s_shape) rebuild();
+#endif
+    auto& m = shownMixerEngine();
+    mixer_feed::Levels lv;
+    if (fader_page(s_page)) {
+        /* One bus can be several rows (Speakers and Phones on Out 1/2): the
+         * limiter's reading is taken once per bus and lights all of them. */
+        OutputLimitTick limit(m);
+        lv.n = s_nvis;
+        for (int vi = 0; vi < s_nvis; ++vi) {
+            const Row& r = s_rows[s_vis[vi]];
+            float l = 0.0f, rr = 0.0f;
+            if (r.output || r.level >= 0) {
+                m.getOutputLevel(r.id, l, rr);
+                if (limit(r.id) < 0.99f) lv.limited |= 1u << vi;
+            } else if (!socket_idle(r)) {
+                m.getChannelLevel(r.id, l, rr);
+            }
+            lv.peak[vi] = l > rr ? l : rr;
+        }
+#ifndef ESP_PLATFORM
+        mixer_feed::shown(lv);
+#endif
+        for (int vi = 0; vi < s_nvis; ++vi) {
+            Row& r = s_rows[s_vis[vi]];
+            if ((lv.limited >> vi) & 1) r.limitLit = 20;    // a second at 50 ms
+            else if (r.limitLit) --r.limitLit;
+            const float peak = vi < lv.n ? lv.peak[vi] : 0.0f;
+            /* Fast up, slow down, the way a meter is read; the peak mark
+             * holds and falls slower. */
+            r.shown = peak > r.shown ? peak : r.shown * 0.82f;
+            r.peakHold = peak > r.peakHold ? peak : r.peakHold * 0.95f;
+            if (r.meter && !lv_obj_has_flag(r.meter, LV_OBJ_FLAG_HIDDEN)) {
+                const int32_t h = peak_to_meter(r.shown) * s_zoneH / 100;
+                lv_obj_set_pos(r.meter, CP_S(kMeterX), CP_S(s_zoneH - h));
+                lv_obj_set_height(r.meter, CP_S(h));
+                lv_obj_set_y(r.peakMark, CP_S(s_zoneH - peak_to_meter(r.peakHold) * s_zoneH / 100 - 1));
+            }
+            paint_fader_row(vi);
+        }
+    } else if (s_page == kRoute) {
+        for (int vi = 0; vi < s_nvis; ++vi) paint_route_row(vi);
+    }
+    if (s_detail) detail_labels();
+    mixer_feed::tick(lv);
+}
+
+} // namespace
+
+lv_obj_t* Mixer_create(lv_obj_t* parent, App* app)
+{
+    fit_area(parent);
+    s_root = lv_CreateEditableButton(parent);
+    lv_obj_remove_style_all(s_root);
+    lv_obj_set_size(s_root, LV_PCT(100), LV_PCT(100));
+    lv_obj_set_style_bg_color(s_root, kBg, 0);
+    lv_obj_set_style_bg_opa(s_root, LV_OPA_COVER, 0);
+    lv_obj_remove_flag(s_root, LV_OBJ_FLAG_SCROLLABLE);
+
+    for (int t = 0; t < kPages; ++t) {
+        s_tabs[t] = key(s_root, 4 + t * s_tabStep, kTabY, s_tabW, kTabH, kTabNames[t], tab_cb, (void*)(intptr_t)t);
+        lv_obj_set_style_text_font(lv_obj_get_child(s_tabs[t], 0),
+                                   std::strlen(kTabNames[t]) > 5 ? &lv_font_montserrat_10 : &lv_font_montserrat_14, 0);
+    }
+    s_list = lv_obj_create(s_root);
+    lv_obj_remove_style_all(s_list);
+    lv_obj_set_scrollbar_mode(s_list, LV_SCROLLBAR_MODE_OFF);
+    s_head = make_box(s_root);
+    lv_obj_set_pos(s_head, CP_S(4), CP_S(kListY));
+    lv_obj_set_size(s_head, CP_S(s_rowW), CP_S(kHeadH));
+    /* A fade along a list's bottom: rows scroll on under it. */
+    s_fade = plain(s_root, 0, kListY + s_listH - 14, 320, 14, 0, kBg);
+    lv_obj_set_style_bg_main_opa(s_fade, LV_OPA_TRANSP, 0);
+    lv_obj_set_style_bg_grad_color(s_fade, kBg, 0);
+    lv_obj_set_style_bg_grad_opa(s_fade, LV_OPA_COVER, 0);
+    lv_obj_set_style_bg_grad_dir(s_fade, LV_GRAD_DIR_VER, 0);
+    for (int k = 0; k < kKeys; ++k) s_keys[k] = key(s_root, 4, s_keyY, 100, kKeyH, "", softkey_cb, (void*)(intptr_t)k);
+
+    collect_rows();
 
     /* The encoder walks everything on the desk, as everywhere: a turn moves
      * the focus, a click presses a key or takes a fader or a send into
@@ -1914,6 +2014,11 @@ lv_obj_t* Mixer_create(lv_obj_t* parent, App* app)
     enter_page();
     build_section();
     s_timer = lv_timer_create(tick_cb, kTickMs, nullptr);
+#ifndef ESP_PLATFORM
+    s_shape = desk_shape();
+    if (crosspad_gui::app_feed::following()) mixer_feed::open(desk_changed);
+#endif
+    crosspad_gui::Place::set(place);
 
     if (app) {
         app->setOnBack(back_handler);
@@ -1929,12 +2034,14 @@ lv_obj_t* Mixer_create(lv_obj_t* parent, App* app)
 
 void Mixer_destroy(lv_obj_t* app_obj)
 {
+    crosspad_gui::Place::clear(place);
+    mixer_feed::close();
     if (s_timer) {
         lv_timer_delete(s_timer);
         s_timer = nullptr;
     }
     /* The desk as it is left is the desk the next boot starts with. */
-    getMixerEngine().notifyStateChanged();
+    shownMixerEngine().notifyStateChanged();
 
     crosspad_gui::nav_group_close(s_nameGroup);
     crosspad_gui::nav_group_close(s_detailGroup);

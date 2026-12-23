@@ -400,3 +400,182 @@ void AudioMixerEngine::loadState(const std::string& path) {
     }
     printf("[Mixer] No saved state at %s, leaving defaults\n", path.c_str());
 }
+
+// ── The desk as bytes, for a computer that shows it ───────────────────────
+
+namespace {
+
+constexpr uint8_t kDeskLayout = 1;
+enum : uint8_t { kOutHeard = 1, kOutUnity = 2, kOutMuted = 4, kOutEq = 8, kOutEqOn = 16 };
+enum : uint8_t { kChMuted = 1, kChSoloed = 2, kChKey = 4, kChDuck = 8 };
+
+struct Out {
+    uint8_t* at;
+    void u8(uint8_t v) { *at++ = v; }
+    void f32(float v) { std::memcpy(at, &v, 4); at += 4; }     // little endian on every platform there is
+    void name(const char* s)
+    {
+        const size_t n = strnlen(s, kMixerNameLen - 1);
+        u8((uint8_t)n);
+        std::memcpy(at, s, n);
+        at += n;
+    }
+};
+
+} // namespace
+
+size_t AudioMixerEngine::deskBytes(uint8_t* out) const
+{
+    static_assert(2 + kMixerMaxOutputs * (kMixerNameLen + 5) + kMixerEqOutputs * crosspad::kEqBands * 13 + 16 + 1 +
+                  kMixerMaxChannels * (kMixerNameLen + 11 + 4 * kMixerMaxOutputs) <= kDeskBytes, "a desk does not fit");
+    std::lock_guard<std::mutex> lock(registrationMutex_);
+    Out w{out};
+    w.u8(kDeskLayout);
+    w.u8(numOutputs_);
+    for (uint8_t o = 0; o < numOutputs_; ++o) {
+        const auto& s = outputs_[o];
+        const crosspad::EqSettings eq = o < kMixerEqOutputs ? outputEq_[o].settings() : crosspad::EqSettings{};
+        const bool any = eq.on || eq.any();
+        w.name(s.name);
+        w.u8((uint8_t)((s.heard.load(std::memory_order_relaxed) ? kOutHeard : 0) | (s.unity.load(std::memory_order_relaxed) ? kOutUnity : 0) |
+                       (s.muted.load(std::memory_order_relaxed) ? kOutMuted : 0) | (any ? kOutEq : 0) | (eq.on ? kOutEqOn : 0)));
+        w.f32(s.volume.load(std::memory_order_relaxed));
+        if (any) for (const auto& b : eq.band) { w.u8((uint8_t)b.kind); w.f32(b.hz); w.f32(b.gainDb); w.f32(b.q); }
+    }
+    const SidechainParams sc = getSidechain();
+    w.f32(sc.thresholdDb); w.f32(sc.depthDb); w.f32(sc.attackMs); w.f32(sc.releaseMs);
+    uint8_t* count = w.at;
+    w.u8(0);
+    for (uint8_t ch = 0; ch < kMixerMaxChannels; ++ch) {
+        const auto& s = channels_[ch];
+        if (!s.active.load(std::memory_order_acquire)) continue;
+        ++*count;
+        w.u8(ch);
+        w.name(s.name);
+        w.u8((uint8_t)((s.muted.load(std::memory_order_relaxed) ? kChMuted : 0) | (s.soloed.load(std::memory_order_relaxed) ? kChSoloed : 0) |
+                       (s.scKey.load(std::memory_order_relaxed) ? kChKey : 0) | (s.scDuck.load(std::memory_order_relaxed) ? kChDuck : 0)));
+        w.f32(s.volume.load(std::memory_order_relaxed));
+        w.f32(s.pan.load(std::memory_order_relaxed));
+        uint8_t on = 0;
+        for (uint8_t o = 0; o < numOutputs_; ++o) if (s.routeEnabled[o].load(std::memory_order_relaxed)) on |= (uint8_t)(1u << o);
+        w.u8(on);
+        for (uint8_t o = 0; o < numOutputs_; ++o) w.f32(s.routeVol[o].load(std::memory_order_relaxed));
+    }
+    return (size_t)(w.at - out);
+}
+
+#ifndef ESP_PLATFORM
+namespace {
+
+/// Comes over a port: every length, number and name is looked at.
+struct In {
+    const uint8_t* at;
+    const uint8_t* end;
+    bool ok = true;
+    uint8_t u8() { if (at >= end) { ok = false; return 0; } return *at++; }
+    float f32(float min, float max)
+    {
+        float v = 0.0f;
+        if (end - at < 4) { ok = false; return min; }
+        std::memcpy(&v, at, 4);
+        at += 4;
+        if (!(v >= min && v <= max)) { ok = false; return min; }    // a NaN is neither
+        return v;
+    }
+    void name(char (&to)[kMixerNameLen])
+    {
+        const size_t n = u8();
+        to[0] = 0;
+        if (n >= kMixerNameLen || (size_t)(end - at) < n) { ok = false; return; }
+        for (size_t i = 0; i < n; ++i) if (at[i] < 0x20 || at[i] > 0x7E) ok = false;
+        std::memcpy(to, at, n);
+        to[n] = 0;
+        at += n;
+    }
+};
+
+struct Desk {
+    struct Output { char name[kMixerNameLen]; uint8_t flags; float volume; crosspad::EqSettings eq; } out[kMixerMaxOutputs] = {};
+    struct Channel { bool active; char name[kMixerNameLen]; uint8_t flags, on; float volume, pan, send[kMixerMaxOutputs]; } ch[kMixerMaxChannels] = {};
+    AudioMixerEngine::SidechainParams sc;
+    uint8_t outputs = 0;
+};
+
+constexpr float kMaxGain = 16.0f;
+
+bool read(In r, Desk& d)
+{
+    if (r.u8() != kDeskLayout) return false;
+    d.outputs = r.u8();
+    if (d.outputs < 1 || d.outputs > kMixerMaxOutputs) return false;
+    for (uint8_t o = 0; r.ok && o < d.outputs; ++o) {
+        auto& t = d.out[o];
+        r.name(t.name);
+        t.flags = r.u8();
+        t.volume = r.f32(0.0f, kMaxGain);
+        t.eq.on = (t.flags & kOutEqOn) != 0;
+        if (!(t.flags & kOutEq)) continue;
+        for (auto& b : t.eq.band) {
+            const uint8_t kind = r.u8();
+            if (kind > (uint8_t)crosspad::EqKind::LowPass) return false;
+            b.kind = (crosspad::EqKind)kind;
+            b.hz = r.f32(1.0f, 96000.0f); b.gainDb = r.f32(-60.0f, 60.0f); b.q = r.f32(0.01f, 100.0f);
+        }
+    }
+    d.sc.thresholdDb = r.f32(-120.0f, 24.0f); d.sc.depthDb = r.f32(0.0f, 120.0f);
+    d.sc.attackMs = r.f32(0.0f, 60000.0f); d.sc.releaseMs = r.f32(0.0f, 60000.0f);
+    const uint8_t n = r.u8();
+    for (uint8_t i = 0; r.ok && i < n; ++i) {
+        const uint8_t id = r.u8();
+        if (id >= kMixerMaxChannels || d.ch[id].active) return false;
+        auto& c = d.ch[id];
+        c.active = true;
+        r.name(c.name);
+        c.flags = r.u8();
+        c.volume = r.f32(0.0f, kMaxGain); c.pan = r.f32(-1.0f, 1.0f);
+        c.on = r.u8();
+        for (uint8_t o = 0; o < d.outputs; ++o) c.send[o] = r.f32(0.0f, kMaxGain);
+    }
+    return r.ok;                                       // what a newer CrossPad puts after it is its own
+}
+
+} // namespace
+
+bool AudioMixerEngine::takeDesk(const uint8_t* bytes, size_t n)
+{
+    auto d = std::make_unique<Desk>();
+    if (!read({bytes, bytes + n}, *d)) return false;
+    {
+        std::lock_guard<std::mutex> lock(registrationMutex_);
+        numOutputs_ = d->outputs;
+        for (uint8_t o = 0; o < d->outputs; ++o) {
+            const auto& from = d->out[o];
+            auto& to = outputs_[o];
+            std::memcpy(to.name, from.name, sizeof(to.name));
+            to.heard.store((from.flags & kOutHeard) != 0, std::memory_order_relaxed);
+            to.unity.store((from.flags & kOutUnity) != 0, std::memory_order_relaxed);
+            to.muted.store((from.flags & kOutMuted) != 0, std::memory_order_relaxed);
+            to.volume.store(from.volume, std::memory_order_relaxed);
+        }
+        for (uint8_t i = 0; i < kMixerMaxChannels; ++i) {
+            const auto& from = d->ch[i];
+            auto& to = channels_[i];
+            std::memcpy(to.name, from.name, sizeof(to.name));
+            to.muted.store((from.flags & kChMuted) != 0, std::memory_order_relaxed);
+            to.soloed.store((from.flags & kChSoloed) != 0, std::memory_order_relaxed);
+            to.scKey.store((from.flags & kChKey) != 0, std::memory_order_relaxed);
+            to.scDuck.store((from.flags & kChDuck) != 0, std::memory_order_relaxed);
+            to.volume.store(from.volume, std::memory_order_relaxed);
+            to.pan.store(from.pan, std::memory_order_relaxed);
+            for (uint8_t o = 0; o < d->outputs; ++o) {
+                to.routeEnabled[o].store((from.on >> o) & 1, std::memory_order_relaxed);
+                to.routeVol[o].store(from.send[o], std::memory_order_relaxed);
+            }
+            to.active.store(from.active, std::memory_order_release);
+        }
+    }
+    for (uint8_t o = 0; o < kMixerEqOutputs && o < d->outputs; ++o) setOutputEq(o, d->out[o].eq);
+    setSidechain(d->sc);
+    return true;
+}
+#endif // !ESP_PLATFORM

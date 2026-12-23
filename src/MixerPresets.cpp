@@ -5,6 +5,7 @@
 
 #include "crosspad/audio/IInputGain.hpp"
 #include "crosspad/platform/PlatformServices.hpp"
+#include "crosspad-gui/twin/app_feed.h"
 
 #include <ArduinoJson.h>
 
@@ -141,7 +142,7 @@ std::string MixerPresets::snapshot(const std::string& name) const
     JsonDocument doc;
     doc["version"] = 1;
     doc["name"] = name;
-    doc["desk"] = serialized(getMixerEngine().stateJson());
+    doc["desk"] = serialized(shownMixerEngine().stateJson());
     JsonArray gains = doc["gains"].to<JsonArray>();
     if (auto* g = getPlatformServices().inputGain) {
         for (int i = 0; i < g->inputs(); ++i) gains.add(g->gainDb(i));
@@ -157,7 +158,7 @@ bool MixerPresets::apply(const std::string& json)
     if (deserializeJson(doc, json) || !doc["desk"].is<JsonObject>()) return false;
     std::string desk;
     serializeJson(doc["desk"], desk);
-    auto& m = getMixerEngine();
+    auto& m = shownMixerEngine();
     /* The recording bus's level is Settings' (applied at every boot): a preset
      * moving it would be undone by the next one. */
     float kept[kMixerMaxOutputs];
@@ -181,7 +182,7 @@ bool MixerPresets::applyFactory(int slot)
 {
     const Factory& f = kFactory[slot];
     if (!f.sends) return false;
-    auto& m = getMixerEngine();
+    auto& m = shownMixerEngine();
     int heard[2] = {-1, -1}, rec = -1, nHeard = 0;
     for (uint8_t o = 0; o < m.numOutputs(); ++o) {
         if (m.isOutputHeard(o)) { if (nHeard < 2) heard[nHeard++] = o; }
@@ -216,7 +217,9 @@ bool MixerPresets::applyFactory(int slot)
 bool MixerPresets::save(int slot, const std::string& name)
 {
     if (!available() || slot < 0 || slot >= kSlots || name.empty() || name.size() > kMaxName) return false;
-    if (!make_dirs(dir_) || !write_file(path(slot), snapshot(name))) return false;
+    /* A computer showing a CrossPad gets the file that one writes. */
+    if (crosspad_gui::app_feed::following()) {}
+    else if (!make_dirs(dir_) || !write_file(path(slot), snapshot(name))) return false;
     info_[slot].name = name;
     info_[slot].kind = Kind::Saved;
     return true;
@@ -231,15 +234,21 @@ bool MixerPresets::load(int slot)
                                                     : applyFactory(slot);
     if (!ok) return false;
     undo_ = before;
-    getMixerEngine().notifyStateChanged();
+    shownMixerEngine().notifyStateChanged();
     return true;
+}
+
+void MixerPresets::setCanUndo(bool can)
+{
+    if (can == canUndo()) return;
+    undo_ = can ? snapshot("undo") : std::string();
 }
 
 bool MixerPresets::undo()
 {
     if (undo_.empty() || !apply(undo_)) return false;
     undo_.clear();
-    getMixerEngine().notifyStateChanged();
+    shownMixerEngine().notifyStateChanged();
     return true;
 }
 
