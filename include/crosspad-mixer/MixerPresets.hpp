@@ -50,6 +50,10 @@ public:
     /// The desk the last load replaced, back.
     bool undo();
     bool canUndo() const { return !undo_.empty(); }
+    /// For a computer that shows a CrossPad and did not see it load: whether
+    /// there is something to undo. What, that CrossPad knows, and its desk
+    /// comes back from there.
+    void setCanUndo(bool can);
 
 private:
     std::string path(int slot) const;

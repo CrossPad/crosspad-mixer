@@ -1,6 +1,6 @@
 {
     "name": "crosspad-mixer",
-    "version": "0.24.1",
+    "version": "0.25.0",
     "license": "GPL-3.0-or-later",
     "description": "CrossPad audio mixer/router with VU meters, routing matrix, channel strips",
     "keywords": [
@@ -16,8 +16,8 @@
         "espressif32"
     ],
     "dependencies": {
-        "crosspad-core": ">=2.42.0,<3.0.0",
-        "crosspad-gui": ">=2.25.0,<3.0.0"
+        "crosspad-core": ">=2.65.0,<3.0.0",
+        "crosspad-gui": ">=2.26.0,<3.0.0"
     },
     "build": {
         "srcDir": "src",

@@ -335,6 +335,19 @@ public:
     /// over what the player does next.
     bool deskMigrated() const { return deskMigrated_; }
 
+    // ── The desk of a CrossPad shown on a computer ─────────────────────────
+
+    /// Everything the Mixer shows of the desk -- the channels and outputs by
+    /// name, every level, mute and send -- in at most kDeskBytes; the length.
+    size_t deskBytes(uint8_t* out) const;
+    static constexpr size_t kDeskBytes = 2048;
+#ifndef ESP_PLATFORM
+    /// What another CrossPad's deskBytes() said, onto this engine, which must
+    /// be one nobody renders: its channels have no node. Nothing is changed
+    /// by bytes that are not a whole desk.
+    bool takeDesk(const uint8_t* d, size_t n);
+#endif
+
     /// Called from non-render threads after the GUI mutates routing/volumes.
     /// Use it to flush state to disk / NVS without putting platform-specific
     /// persistence calls inside MixerApp.cpp.
@@ -511,3 +524,7 @@ private:
 
 /// Global mixer engine accessor (initialized by platform bootstrap).
 AudioMixerEngine& getMixerEngine();
+
+/// The desk on the screen: this CrossPad's -- or, on a computer that shows
+/// another, that one's as it was last sent (MixerFeed.cpp).
+AudioMixerEngine& shownMixerEngine();
