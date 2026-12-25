@@ -4,7 +4,7 @@ Audio mixer/router — dynamic IAudioNode channels, multi-output routing
 
 ## Changelog
 
-- **0.25.0**: `CrossPad --follow` on the computer shows this app where the CrossPad has it, also when it is opened late
+- **0.25.0**: `CrossPad --follow` on the computer shows this app where the CrossPad has it, also when it is opened late; IN: the gain under **Mic** and **Line 1/2** reads whole ("gain +24")
 - **0.24.1**: its route grid state lives in PSRAM, leaving internal RAM to WiFi
 - **0.24.0**: sharp at any window size on the PC simulator (`--hires`); the simulator's inputs are on IN; MON unmutes
 - **0.23.0**: sidechain ducking keyed by a channel's audio
