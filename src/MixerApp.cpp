@@ -45,6 +45,7 @@
 #include "crosspad-mixer/MixerPresets.hpp"
 #include "crosspad-mixer/OutputLimitTick.hpp"
 #include "MixerFeed.hpp"
+#include "StripText.hpp"
 
 #if __has_include("pc_stubs/PcApp.hpp")
   #include "pc_stubs/PcApp.hpp"
@@ -126,16 +127,8 @@ const Look* look_for(const char* name)
     return nullptr;
 }
 
-/// What an output is, under its name, for the outputs a board names as pairs.
-const char* output_role(const char* name)
-{
-    static const struct { const char* name; const char* role; } kRoles[] = {
-        {"Out 1/2", "phones"},
-        {"Out 3/4", "line out"},
-    };
-    for (const auto& r : kRoles) if (std::strcmp(r.name, name) == 0) return r.role;
-    return "master";
-}
+using mixer_strip::output_role;
+using mixer_strip::pan_text;
 
 /// An output as ROUTE and the sends name it: what it is and its jack
 /// ("Phones 1/2", "Line out 3/4"), or its own name ("USB").
@@ -143,7 +136,7 @@ void out_label(char* buf, size_t n, uint8_t o)
 {
     const char* name = shownMixerEngine().getOutputName(o);
     const char* role = output_role(name);
-    if (std::strcmp(role, "master") == 0) { std::snprintf(buf, n, "%s", name); return; }
+    if (std::strcmp(role, mixer_strip::kRoleMaster) == 0) { std::snprintf(buf, n, "%s", name); return; }
     const char* sp = std::strrchr(name, ' ');
     std::snprintf(buf, n, "%c%s %s", role[0] - 'a' + 'A', role + 1, sp ? sp + 1 : name);
 }
@@ -152,8 +145,8 @@ void out_label(char* buf, size_t n, uint8_t o)
 lv_color_t out_color(uint8_t o)
 {
     const char* role = output_role(shownMixerEngine().getOutputName(o));
-    if (std::strcmp(role, "phones") == 0) return lv_color_hex(0x4FE0B0);
-    if (std::strcmp(role, "line out") == 0) return lv_color_hex(0x4FC3F7);
+    if (std::strcmp(role, mixer_strip::kRolePhones) == 0) return lv_color_hex(0x4FE0B0);
+    if (std::strcmp(role, mixer_strip::kRoleLineOut) == 0) return lv_color_hex(0x4FC3F7);
     return lv_color_hex(0xFFC857);
 }
 
@@ -318,13 +311,6 @@ void db_text(char* buf, size_t n, float gain)
     if (gain <= 0.0f) { std::snprintf(buf, n, "-inf"); return; }
     const float db = 20.0f * log10f(gain);
     std::snprintf(buf, n, "%s%.1f", db > 0.05f ? "+" : "", (double)(fabsf(db) < 0.05f ? 0.0f : db));
-}
-
-void pan_text(char* buf, size_t n, float pan)
-{
-    const int p = (int)lroundf(pan * 50.0f);
-    if (p == 0) std::snprintf(buf, n, "pan C");
-    else        std::snprintf(buf, n, "pan %c%d", p < 0 ? 'L' : 'R', p < 0 ? -p : p);
 }
 
 int32_t peak_to_meter(float peak)
@@ -1157,15 +1143,15 @@ void paint_fader_row(int vi)
     /* The line under the name: what the row is. */
     if (r.level >= 0)                     set_text(r.sub, m.getOutputName(r.id));
     else if (r.output)                    set_text(r.sub, output_role(m.getOutputName(r.id)));
-    else if (r.src >= 0)                  set_text(r.sub, idle ? "tap name: listen" : "listening");
-    else if (!connected(r.id))            set_text(r.sub, "not in pair");
+    else if (r.src >= 0)                  set_text(r.sub, idle ? mixer_strip::kSocketIdle : mixer_strip::kSocketLive);
+    else if (!connected(r.id))            set_text(r.sub, mixer_strip::kNotInPair);
     else if (s_page == kIn && gain_input_of(r.id) >= 0) {
         /* The preamp, set in the window the name opens. */
-        std::snprintf(buf, sizeof(buf), "gain %+.0f dB", (double)gains()->gainDb(gain_input_of(r.id)));
+        mixer_strip::gain_text(buf, sizeof(buf), gains()->gainDb(gain_input_of(r.id)));
         set_text(r.sub, buf);
     }
-    else if ((s_page == kSources || s_page == kIn) && m.isSidechainKey(r.id)) set_text(r.sub, "sc key");
-    else if ((s_page == kSources || s_page == kIn) && m.isSidechainDuck(r.id)) set_text(r.sub, "sc duck");
+    else if ((s_page == kSources || s_page == kIn) && m.isSidechainKey(r.id)) set_text(r.sub, mixer_strip::kScKey);
+    else if ((s_page == kSources || s_page == kIn) && m.isSidechainDuck(r.id)) set_text(r.sub, mixer_strip::kScDuck);
     else if (s_page == kSources || s_page == kIn) {
         pan_text(buf, sizeof(buf), m.getChannelPan(r.id));
         set_text(r.sub, buf);
@@ -1603,7 +1589,7 @@ void build_fader_row(int vi, Row& r)
     lv_text_get_size(&nameSize, name, &lv_font_montserrat_14, 0, 0, LV_COORD_MAX, LV_TEXT_FLAG_NONE);
     const bool fits = nameSize.x <= s_stripW - 4;
     r.name = strip_text(b, fits ? &lv_font_montserrat_14 : &lv_font_montserrat_10, kText, 6, name);
-    r.sub = strip_text(b, &lv_font_montserrat_10, kDim, 21, "");
+    r.sub = strip_text(b, mixer_strip::font(), kDim, 21, "");   // its texts: StripText.hpp
     /* The name opens the rest of the channel (its sends, its tone). */
     lv_obj_t* hit = plain(b, 0, 0, s_stripW, kZoneY, 0, kRowBg, LV_OPA_TRANSP);
     lv_obj_add_flag(hit, LV_OBJ_FLAG_CLICKABLE);
