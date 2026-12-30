@@ -137,7 +137,9 @@ std::string AudioMixerEngine::stateJson() const {
     }
 
     std::string out;
-    serializeJson(doc, out);
+    /* Out of memory the document leaves values out without a word: channels,
+     * which would come back at their defaults. */
+    if (!doc.overflowed()) serializeJson(doc, out);
     return out;
 }
 
@@ -328,6 +330,10 @@ bool AudioMixerEngine::applyStateJson(const std::string& json) {
 
 void AudioMixerEngine::saveState(const std::string& path) const {
     const std::string json = stateJson();
+    if (json.empty()) {
+        printf("[Mixer] No memory to save the state; %s stays\n", path.c_str());
+        return;
+    }
 
     /* Written beside the real file and swapped in. rename() will not replace
      * a file on FatFs, so the old one steps aside as .bak -- not removed, so

@@ -1,7 +1,7 @@
 {
   "name": "Mixer",
   "id": "mixer",
-  "version": "0.25.0",
+  "version": "0.25.2",
   "description": "Audio mixer/router — dynamic IAudioNode channels, multi-output routing",
   "category": "audio",
   "icon": "mixer.png",
@@ -15,6 +15,8 @@
     "crosspad-gui": ">=2.26.0,<3.0.0"
   },
   "changelog": [
+    "0.25.2: Presets: a slot whose file the card did not give is not saved over. SAVE AS there refuses once and reads the slots again, so the page shows whose slot it is; it used to look free and the preset was replaced. A save cut by a power loss leaves its .bak listed and loadable.",
+    "0.25.1: IN: the line under Mic and Line 1/2 reads \"gain +24\", whole (with \"dB\" it was wider than the strip and lost a letter at each end).",
     "0.25.0: sends its own state to a computer that follows the CrossPad (CrossPad --follow, crosspad-gui twin/app_feed.h): what plays and moves on the CrossPad moves there. That copy plays, saves and switches nothing. Only while a computer follows. Needs crosspad-gui 2.26 and crosspad-core 2.65.",
     "0.24.0: its lengths go through crosspad-gui's UI scale (CP_S / cp_unscale), so the PC simulator draws it at its window's own resolution (--hires); it fills an area larger than 320x200; nothing changes at 320x240. A page at rest is not drawn again (it was, 25 times a second). The PC simulator's two inputs are on IN, not SOURCES, and MON takes a saved mute off an input. Requires gui 2.25.",
     "0.23.0: sidechain ducking -- setSidechainKey()/setSidechainDuck() per channel and one shared detector (setSidechain(): threshold, depth, attack, release); the key channels' audio, pre-fader and pre-mute, ducks the duck channels in the same render pass, gain ramped per 8 frames; kept with the desk (scKey/scDuck, a sidechain object); the channel window's Sidechain row (off/key/duck, Duck above, Depth, Release), 'sc key'/'sc duck' under a strip's name; not applied in renderOnly(); host tests [sidechain]; the duck comes all the way back to 1 after a hit (with a release of 100 ms or more it stopped at 0.99997 and the duck pass ran on every block), a factory preset clears every key and duck, and the Release slider reaches the engine's 2000 ms, each slider writing only its own value",

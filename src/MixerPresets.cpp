@@ -4,6 +4,7 @@
 #include "crosspad-mixer/AudioMixerEngine.hpp"
 
 #include "crosspad/audio/IInputGain.hpp"
+#include "crosspad/platform/IFileSystem.hpp"
 #include "crosspad/platform/PlatformServices.hpp"
 #include "crosspad-gui/twin/app_feed.h"
 
@@ -37,16 +38,24 @@ bool make_dirs(const std::string& dir)
     return true;
 }
 
-bool read_file(const std::string& path, std::string& out)
+enum class Read : uint8_t { Ok, Missing, Failed };
+
+/// Missing only when the card says there is no such file, and no .bak of it
+/// either (what a save cut between its two renames leaves); anything else that
+/// went wrong is Failed: there may well be a preset there.
+Read read_file(const std::string& path, std::string& out)
 {
-    std::FILE* f = std::fopen(path.c_str(), "rb");
-    if (!f) return false;
+    std::string from = path;
+    if (getFileSystem().stat(from.c_str(), nullptr) == FsStat::Missing) from += ".bak";
     out.clear();
+    std::FILE* f = std::fopen(from.c_str(), "rb");
+    if (!f) return getFileSystem().stat(from.c_str(), nullptr) == FsStat::Missing ? Read::Missing : Read::Failed;
     char buf[512];
     size_t n;
     while ((n = std::fread(buf, 1, sizeof(buf), f)) > 0) out.append(buf, n);
+    const bool ok = !std::ferror(f);
     std::fclose(f);
-    return !out.empty();
+    return ok ? Read::Ok : Read::Failed;
 }
 
 /// Written beside the file and swapped in, the old one kept as .bak until
@@ -58,14 +67,25 @@ bool write_file(const std::string& path, const std::string& text)
     if (!f) return false;
     const bool ok = std::fwrite(text.data(), 1, text.size(), f) == text.size();
     if (std::fclose(f) != 0 || !ok) { std::remove(tmp.c_str()); return false; }
-    std::remove(bak.c_str());
-    const bool hadOld = std::rename(path.c_str(), bak.c_str()) == 0;
-    if (std::rename(tmp.c_str(), path.c_str()) != 0) {
+    /* With no file, the .bak is the preset: it stays until the new one is in. */
+    const FsStat old = getFileSystem().stat(path.c_str(), nullptr);
+    bool hadOld = false;
+    if (old == FsStat::Found) {
+        std::remove(bak.c_str());
+        hadOld = std::rename(path.c_str(), bak.c_str()) == 0;
+    }
+    if (old == FsStat::Failed || std::rename(tmp.c_str(), path.c_str()) != 0) {
         if (hadOld) std::rename(bak.c_str(), path.c_str());
+        std::remove(tmp.c_str());
         return false;
     }
     std::remove(bak.c_str());
     return true;
+}
+
+bool isMissing(const std::string& path)
+{
+    return getFileSystem().stat(path.c_str(), nullptr) == FsStat::Missing;
 }
 
 const char* const kDefaultName[MixerPresets::kSlots] = {
@@ -127,10 +147,17 @@ void MixerPresets::refresh()
         Info& i = info_[s];
         i.name = kDefaultName[s];
         i.kind = kFactory[s].sends ? Kind::Factory : Kind::Empty;
+        i.unread = i.there = false;
         std::string text;
-        if (!available() || !read_file(path(s), text)) continue;
+        if (!available()) continue;
+        const Read r = read_file(path(s), text);
+        i.unread = r == Read::Failed;
+        i.there = r == Read::Ok;
+        if (r != Read::Ok) continue;
         JsonDocument doc;
-        if (deserializeJson(doc, text) || !doc["desk"].is<JsonObject>()) continue;
+        const DeserializationError err = deserializeJson(doc, text);
+        i.unread = err == DeserializationError::NoMemory;
+        if (err || !doc["desk"].is<JsonObject>()) continue;
         const char* n = doc["name"] | "";
         if (n[0]) i.name = n;
         i.kind = Kind::Saved;
@@ -139,16 +166,18 @@ void MixerPresets::refresh()
 
 std::string MixerPresets::snapshot(const std::string& name) const
 {
+    const std::string desk = shownMixerEngine().stateJson();
+    if (desk.empty()) return {};
     JsonDocument doc;
     doc["version"] = 1;
     doc["name"] = name;
-    doc["desk"] = serialized(shownMixerEngine().stateJson());
+    doc["desk"] = serialized(desk);
     JsonArray gains = doc["gains"].to<JsonArray>();
     if (auto* g = getPlatformServices().inputGain) {
         for (int i = 0; i < g->inputs(); ++i) gains.add(g->gainDb(i));
     }
     std::string out;
-    serializeJson(doc, out);
+    if (!doc.overflowed()) serializeJson(doc, out);
     return out;
 }
 
@@ -219,9 +248,22 @@ bool MixerPresets::save(int slot, const std::string& name)
     if (!available() || slot < 0 || slot >= kSlots || name.empty() || name.size() > kMaxName) return false;
     /* A computer showing a CrossPad gets the file that one writes. */
     if (crosspad_gui::app_feed::following()) {}
-    else if (!make_dirs(dir_) || !write_file(path(slot), snapshot(name))) return false;
+    else {
+        /* The slot looked free because its file could not be read: nobody
+         * agreed to write over that one. Read again, it shows what it is. */
+        if (info_[slot].unread) { refresh(); return false; }
+        /* Nor to one that is there after all: the slots were read while the card
+         * was out, when nothing is. */
+        if (!info_[slot].there && !(isMissing(path(slot)) && isMissing(path(slot) + ".bak"))) {
+            refresh();
+            return false;
+        }
+        const std::string text = snapshot(name);
+        if (text.empty() || !make_dirs(dir_) || !write_file(path(slot), text)) return false;
+    }
     info_[slot].name = name;
     info_[slot].kind = Kind::Saved;
+    info_[slot].there = true;
     return true;
 }
 
@@ -230,7 +272,7 @@ bool MixerPresets::load(int slot)
     if (slot < 0 || slot >= kSlots) return false;
     const std::string before = snapshot("undo");
     std::string text;
-    const bool ok = info_[slot].kind == Kind::Saved ? read_file(path(slot), text) && apply(text)
+    const bool ok = info_[slot].kind == Kind::Saved ? read_file(path(slot), text) == Read::Ok && apply(text)
                                                     : applyFactory(slot);
     if (!ok) return false;
     undo_ = before;
