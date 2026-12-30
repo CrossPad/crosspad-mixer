@@ -83,6 +83,11 @@ bool write_file(const std::string& path, const std::string& text)
     return true;
 }
 
+bool isMissing(const std::string& path)
+{
+    return getFileSystem().stat(path.c_str(), nullptr) == FsStat::Missing;
+}
+
 const char* const kDefaultName[MixerPresets::kSlots] = {
     "STREAM", "BEATS", "SAMPLING", "PRESET 4", "PRESET 5", "PRESET 6",
 };
@@ -142,11 +147,12 @@ void MixerPresets::refresh()
         Info& i = info_[s];
         i.name = kDefaultName[s];
         i.kind = kFactory[s].sends ? Kind::Factory : Kind::Empty;
-        i.unread = false;
+        i.unread = i.there = false;
         std::string text;
         if (!available()) continue;
         const Read r = read_file(path(s), text);
         i.unread = r == Read::Failed;
+        i.there = r == Read::Ok;
         if (r != Read::Ok) continue;
         JsonDocument doc;
         const DeserializationError err = deserializeJson(doc, text);
@@ -246,11 +252,18 @@ bool MixerPresets::save(int slot, const std::string& name)
         /* The slot looked free because its file could not be read: nobody
          * agreed to write over that one. Read again, it shows what it is. */
         if (info_[slot].unread) { refresh(); return false; }
+        /* Nor to one that is there after all: the slots were read while the card
+         * was out, when nothing is. */
+        if (!info_[slot].there && !(isMissing(path(slot)) && isMissing(path(slot) + ".bak"))) {
+            refresh();
+            return false;
+        }
         const std::string text = snapshot(name);
         if (text.empty() || !make_dirs(dir_) || !write_file(path(slot), text)) return false;
     }
     info_[slot].name = name;
     info_[slot].kind = Kind::Saved;
+    info_[slot].there = true;
     return true;
 }
 

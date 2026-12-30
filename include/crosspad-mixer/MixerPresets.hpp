@@ -30,6 +30,7 @@ public:
         std::string name;
         Kind        kind = Kind::Empty;
         bool        unread = false;   ///< the card would not say what is there; save() refuses
+        bool        there = false;    ///< a file was read here, whether it is a preset or not
     };
 
     /// The folder, set by the platform; "" = no presets here.

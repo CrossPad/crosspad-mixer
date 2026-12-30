@@ -122,6 +122,42 @@ TEST_CASE("presets: a card that does not answer for the file keeps it", "[preset
     CHECK_FALSE(fs::exists(card.file(3) + ".tmp"));
 }
 
+TEST_CASE("presets: slots read while the card was out are not free slots", "[presets]")
+{
+    Card card;
+    MixerPresets p;
+    p.setDir(card.dir.string());
+    REQUIRE(p.save(3, "LIVE"));
+    const std::string before = Card::text(card.file(3));
+    bool cut = false;                                    // only the .bak of a cut save is there
+    SECTION("the preset") {}
+    SECTION("its .bak") { cut = true; fs::rename(card.file(3), card.file(3) + ".bak"); }
+
+    const fs::path out = card.dir.string() + ".out";
+    fs::rename(card.dir, out);
+    MixerPresets page;
+    page.setDir(card.dir.string());
+    page.refresh();
+    CHECK(page.info(3).kind == MixerPresets::Kind::Empty);
+    fs::rename(out, card.dir);
+
+    CHECK_FALSE(page.save(3, "PRESET 4"));
+    CHECK(Card::text(card.file(3) + (cut ? ".bak" : "")) == before);
+    CHECK(page.info(3).name == "LIVE");                  // the page shows whose slot it is
+    CHECK(page.save(3, "PRESET 4"));                     // agreed to now
+}
+
+TEST_CASE("presets: a file that is no preset is a free slot", "[presets]")
+{
+    Card card;
+    std::ofstream(card.file(3)) << "not a desk";
+    MixerPresets p;
+    p.setDir(card.dir.string());
+    p.refresh();
+    CHECK(p.info(3).kind == MixerPresets::Kind::Empty);
+    CHECK(p.save(3, "LIVE"));
+}
+
 #ifdef MIXER_TEST_WRAPS_MALLOC
 /// How many more malloc()/realloc() calls are given memory; below 0, all.
 static int s_grants = -1;
