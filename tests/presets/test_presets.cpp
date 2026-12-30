@@ -6,13 +6,16 @@
 #include "crosspad-mixer/AudioMixerEngine.hpp"
 #include "crosspad-mixer/MixerPresets.hpp"
 
+#include "crosspad/audio/IAudioNode.hpp"
 #include "crosspad/platform/PlatformServices.hpp"
 #include "crosspad/platform/PosixFileSystem.hpp"
 
+#include <cstdlib>
 #include <filesystem>
 #include <fstream>
 #include <random>
 #include <string>
+#include <vector>
 
 namespace fs = std::filesystem;
 
@@ -118,3 +121,58 @@ TEST_CASE("presets: a card that does not answer for the file keeps it", "[preset
     CHECK(card.text(card.file(3)) == mine);
     CHECK_FALSE(fs::exists(card.file(3) + ".tmp"));
 }
+
+#ifdef MIXER_TEST_WRAPS_MALLOC
+/// How many more malloc()/realloc() calls are given memory; below 0, all.
+static int s_grants = -1;
+static bool granted() { return s_grants < 0 || (s_grants > 0 && s_grants--); }
+
+extern "C" {
+void* __real_malloc(size_t n);
+void* __real_realloc(void* p, size_t n);
+void* __wrap_malloc(size_t n) { return granted() ? __real_malloc(n) : nullptr; }
+void* __wrap_realloc(void* p, size_t n) { return granted() ? __real_realloc(p, n) : nullptr; }
+}
+
+TEST_CASE("a desk there is no memory for is not stored without some of its channels", "[presets]")
+{
+    struct Silent final : crosspad::IAudioNode {
+        void mix(float*, uint32_t) override {}
+        bool isGenerator() const override { return true; }
+        const char* name() const override { return "silent"; }
+    } node;
+    struct Desk {
+        std::vector<AudioMixerEngine::ChannelId> ids;
+        ~Desk() { for (auto id : ids) shownMixerEngine().removeChannel(id); }
+    } desk;
+    for (const char* name : {"Sampler", "Pitched", "USB", "Click", "IN1", "IN2", "IN3"})
+        desk.ids.push_back(shownMixerEngine().addChannel(&node, name));
+    Card card;
+    const std::string whole = shownMixerEngine().stateJson();
+    const std::string state = (card.dir / "mixer_state.json").string();
+    shownMixerEngine().saveState(state);
+    MixerPresets p;
+    p.setDir(card.dir.string());
+    REQUIRE(p.save(3, "LIVE"));
+    const std::string preset = Card::text(card.file(3));
+    REQUIRE(Card::text(state) == whole);
+
+    int short_ = 0, grants = 0;
+    for (bool all = false; !all; ++grants) {
+        REQUIRE(grants < 100);
+        s_grants = grants;
+        const std::string json = shownMixerEngine().stateJson();
+        s_grants = grants;
+        shownMixerEngine().saveState(state);
+        s_grants = grants;
+        const bool saved = p.save(3, "LIVE");
+        s_grants = -1;
+        all = json == whole && saved;
+        if (!json.empty() && json != whole) ++short_;
+        CHECK(Card::text(state) == whole);
+        CHECK(Card::text(card.file(3)) == preset);
+    }
+    CHECK(short_ == 0);
+    CHECK(grants > 1);
+}
+#endif

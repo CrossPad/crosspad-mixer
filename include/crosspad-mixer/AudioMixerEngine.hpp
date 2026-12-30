@@ -314,7 +314,8 @@ public:
     /// The same state as a JSON string, for a platform that keeps it
     /// somewhere other than a file (NVS on the board). Desk format
     /// kDeskVersion: every channel carries its name, and the name -- not the
-    /// slot -- is what it is loaded back onto.
+    /// slot -- is what it is loaded back onto. "" when there was no memory for
+    /// all of it: keep what is stored then.
     std::string stateJson() const;
     /// Apply a string from stateJson(), of this version or an older one.
     /// Each saved channel goes to the live channel of the same name wherever

@@ -77,6 +77,11 @@ target_include_directories(crosspad_mixer_preset_tests PRIVATE
     ${MIXER_DIR}/include
 )
 target_link_libraries(crosspad_mixer_preset_tests PRIVATE crosspad-core Catch2::Catch2WithMain)
+# ArduinoJson's malloc in the test's hands: no memory for a document (GNU ld).
+if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+    target_link_options(crosspad_mixer_preset_tests PRIVATE -Wl,--wrap=malloc -Wl,--wrap=realloc)
+    target_compile_definitions(crosspad_mixer_preset_tests PRIVATE MIXER_TEST_WRAPS_MALLOC)
+endif()
 catch_discover_tests(crosspad_mixer_preset_tests)
 
 mixer_tests(crosspad_mixer_tests_dsp)

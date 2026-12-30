@@ -160,10 +160,12 @@ void MixerPresets::refresh()
 
 std::string MixerPresets::snapshot(const std::string& name) const
 {
+    const std::string desk = shownMixerEngine().stateJson();
+    if (desk.empty()) return {};
     JsonDocument doc;
     doc["version"] = 1;
     doc["name"] = name;
-    doc["desk"] = serialized(shownMixerEngine().stateJson());
+    doc["desk"] = serialized(desk);
     JsonArray gains = doc["gains"].to<JsonArray>();
     if (auto* g = getPlatformServices().inputGain) {
         for (int i = 0; i < g->inputs(); ++i) gains.add(g->gainDb(i));
