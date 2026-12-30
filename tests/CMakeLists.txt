@@ -63,6 +63,22 @@ endfunction()
 mixer_tests(crosspad_mixer_tests)
 catch_discover_tests(crosspad_mixer_tests)
 
+# The preset files (presets/test_presets.cpp), over files of the host; the one
+# test that needs crosspad-core built (its file system and services).
+add_subdirectory(${CROSSPAD_CORE_DIR} ${CMAKE_CURRENT_BINARY_DIR}/crosspad-core EXCLUDE_FROM_ALL)
+add_executable(crosspad_mixer_preset_tests
+    presets/test_presets.cpp
+    ${MIXER_DIR}/src/MixerPresets.cpp
+    ${MIXER_DIR}/src/AudioMixerEngine.cpp
+    ${MIXER_DIR}/src/MixerState.cpp
+)
+target_include_directories(crosspad_mixer_preset_tests PRIVATE
+    ${CMAKE_CURRENT_SOURCE_DIR}/presets      # crosspad-gui/twin/app_feed.h
+    ${MIXER_DIR}/include
+)
+target_link_libraries(crosspad_mixer_preset_tests PRIVATE crosspad-core Catch2::Catch2WithMain)
+catch_discover_tests(crosspad_mixer_preset_tests)
+
 mixer_tests(crosspad_mixer_tests_dsp)
 target_compile_definitions(crosspad_mixer_tests_dsp PRIVATE CROSSPAD_USE_ESP_DSP=1)
 target_include_directories(crosspad_mixer_tests_dsp PRIVATE

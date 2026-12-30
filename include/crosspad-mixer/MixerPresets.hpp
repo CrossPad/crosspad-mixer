@@ -29,6 +29,7 @@ public:
     struct Info {
         std::string name;
         Kind        kind = Kind::Empty;
+        bool        unread = false;   ///< the card would not say what is there; save() refuses
     };
 
     /// The folder, set by the platform; "" = no presets here.
@@ -42,7 +43,8 @@ public:
     const Info& info(int slot) const;
 
     /// The desk as it is now into @p slot, under @p name. False when the card
-    /// cannot take it.
+    /// cannot take it, or has a file there that was not read (Info::unread):
+    /// the slots are read again then.
     bool save(int slot, const std::string& name);
     /// @p slot onto the mixer. The recording bus keeps its level -- that one
     /// is Settings' -- and the desk before it is kept for undo().
