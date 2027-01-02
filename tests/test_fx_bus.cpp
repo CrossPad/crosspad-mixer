@@ -83,6 +83,17 @@ TEST_CASE("Mixer FX bus: sent, processed and returned in the same pass", "[mixer
         CHECK(fx.calls == 1);
         CHECK_THAT(r.bus[1][0], WithinAbs(0.01f, 1e-6));
     }
+    SECTION("added onto a tap, returned anywhere or not") {
+        r.eng.setFxReturn(1, 0.0f);
+        r.render();
+        std::vector<float> tap(kFrames * 2, 0.25f);
+        r.eng.addFxTo(tap.data(), kFrames);
+        CHECK_THAT(tap[0], WithinAbs(0.25f + 0.1f * 0.5f * 2.0f + 0.01f, 1e-6));
+        r.eng.setFxProcessor(nullptr);
+        tap.assign(kFrames * 2, 0.25f);
+        r.eng.addFxTo(tap.data(), kFrames);
+        CHECK(tap[0] == 0.25f);
+    }
     SECTION("taken away, nothing comes back") {
         r.eng.setFxProcessor(nullptr);
         r.render();

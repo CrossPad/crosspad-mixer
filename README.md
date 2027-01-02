@@ -4,6 +4,7 @@ Audio mixer/router — dynamic IAudioNode channels, multi-output routing
 
 ## Changelog
 
+- **0.26.0**: `addFxTo()`: the FX bus for a sum outside the mixer
 - **0.25.2**: IN: the gain under **Mic** and **Line 1/2** reads whole ("gain +24")
 - **0.25.0**: `CrossPad --follow` on the computer shows this app where the CrossPad has it, also when it is opened late
 - **0.24.1**: its route grid state lives in PSRAM, leaving internal RAM to WiFi

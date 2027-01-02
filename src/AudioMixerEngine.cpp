@@ -366,6 +366,11 @@ void AudioMixerEngine::getFxLevel(float& left, float& right) const {
     right = fxPeakR_.load(std::memory_order_relaxed);
 }
 
+void AudioMixerEngine::addFxTo(float* out, uint32_t frames) const {
+    const uint32_t stereo = frames * 2;
+    if (fx_.load(std::memory_order_acquire) && fxBus_.size() >= stereo) crosspad::dsp::mac(out, fxBus_.data(), 1.0f, stereo);
+}
+
 // ── Sidechain ──────────────────────────────────────────────────────────────
 
 void AudioMixerEngine::setSidechainKey(ChannelId ch, bool on) {

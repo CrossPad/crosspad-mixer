@@ -191,6 +191,10 @@ public:
     float getFxReturn   (OutputId out) const;
     /// The processor's output, the last block's peak a side.
     void  getFxLevel    (float& left, float& right) const;
+    /// RT, after render(): the processor's output of that pass added onto
+    /// @p out -- what a tap of the channels alone leaves out. Nothing without
+    /// a processor.
+    void  addFxTo       (float* out, uint32_t frames) const;
 
     // ── Sidechain ducking ──────────────────────────────────────────────────
     //
