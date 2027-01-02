@@ -1,7 +1,7 @@
 {
   "name": "Mixer",
   "id": "mixer",
-  "version": "0.25.2",
+  "version": "0.26.0",
   "description": "Audio mixer/router — dynamic IAudioNode channels, multi-output routing",
   "category": "audio",
   "icon": "mixer.png",
@@ -15,6 +15,7 @@
     "crosspad-gui": ">=2.26.0,<3.0.0"
   },
   "changelog": [
+    "0.26.0: addFxTo() gives the FX bus to a sum outside the mixer: a take or a USB send of an app that plays through the FX bus has its sound.",
     "0.25.2: Presets: a slot whose file the card did not give is not saved over. SAVE AS there refuses once and reads the slots again, so the page shows whose slot it is; it used to look free and the preset was replaced. A save cut by a power loss leaves its .bak listed and loadable.",
     "0.25.1: IN: the line under Mic and Line 1/2 reads \"gain +24\", whole (with \"dB\" it was wider than the strip and lost a letter at each end).",
     "0.25.0: sends its own state to a computer that follows the CrossPad (CrossPad --follow, crosspad-gui twin/app_feed.h): what plays and moves on the CrossPad moves there. That copy plays, saves and switches nothing. Only while a computer follows. Needs crosspad-gui 2.26 and crosspad-core 2.65.",
